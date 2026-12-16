@@ -199,7 +199,7 @@
     const type=tx?.type||'expense';
     const options=state.categories.filter(c=>c.type===type);
     const categoryId=tx?.categoryId||options[0]?.id||'';
-    openModal(tx?'Sửa giao dịch':'Thêm giao dịch',`<form id="transactionForm" data-form="transaction"><input type="hidden" name="id" value="${escapeAttr(tx?.id||'')}"><div class="type-switch"><button type="button" data-action="set-tx-type" data-type="expense" class="${type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-tx-type" data-type="income" class="${type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${type}"><div class="field"><label for="txAmount">SỐ TIỀN (VNĐ)</label><input class="amount-input" id="txAmount" name="amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${tx?number(tx.amount):''}" required></div><div class="form-two"><div class="field"><label for="txCategory">DANH MỤC</label><select id="txCategory" name="categoryId" required>${options.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===categoryId?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('')}</select></div><div class="field"><label for="txDate">NGÀY</label><input id="txDate" type="date" name="date" value="${escapeAttr(tx?.date||dateKey())}" required></div></div><div class="field"><label for="txNote">GHI CHÚ (KHÔNG BẮT BUỘC)</label><input id="txNote" name="note" maxlength="90" placeholder="Ví dụ: Cà phê với bạn" value="${escapeAttr(tx?.note||'')}"></div><div class="form-actions">${tx?'<button class="danger-button" data-action="delete-transaction" data-id="'+escapeAttr(tx.id)+'" type="button">Xóa</button>':''}<button class="primary-button" type="submit">${tx?'Lưu thay đổi':'Lưu giao dịch'}</button></div></form>`);
+    openModal(tx?'Sửa giao dịch':'Thêm giao dịch',`<form id="transactionForm" data-form="transaction"><input type="hidden" name="id" value="${escapeAttr(tx?.id||'')}"><div class="type-switch"><button type="button" data-action="set-tx-type" data-type="expense" class="${type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-tx-type" data-type="income" class="${type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${type}"><div class="field"><label for="txAmount">SỐ TIỀN (VNĐ)</label><input class="amount-input" id="txAmount" name="amount" type="tel" inputmode="numeric" enterkeyhint="done" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="0" value="${tx?String(Math.round(Number(tx.amount)||0)): ''}" required></div><div class="form-two"><div class="field"><label for="txCategory">DANH MỤC</label><select id="txCategory" name="categoryId" required>${options.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===categoryId?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('')}</select></div><div class="field"><label for="txDate">NGÀY</label><input id="txDate" type="date" name="date" value="${escapeAttr(tx?.date||dateKey())}" required></div></div><div class="field"><label for="txNote">GHI CHÚ (KHÔNG BẮT BUỘC)</label><input id="txNote" name="note" maxlength="90" placeholder="Ví dụ: Cà phê với bạn" value="${escapeAttr(tx?.note||'')}"></div><div class="form-actions">${tx?'<button class="danger-button" data-action="delete-transaction" data-id="'+escapeAttr(tx.id)+'" type="button">Xóa</button>':''}<button class="primary-button" type="submit">${tx?'Lưu thay đổi':'Lưu giao dịch'}</button></div></form>`);
     // Do not autofocus the amount field: on iPhone that opens the keyboard over the form.
   }
   function refreshTxCategoryOptions(type,selected=''){
@@ -261,15 +261,33 @@
     const top=viewport?.offsetTop||0;
     document.documentElement.style.setProperty('--vv-height',`${height}px`);
     document.documentElement.style.setProperty('--vv-top',`${top}px`);
+
+    // On iOS, changing the modal layout synchronously inside focusin can cancel
+    // the software keyboard. Only switch to the compact layout after the
+    // Visual Viewport confirms that the keyboard has actually reduced it.
+    const backdrop=$('.modal-backdrop');
+    const focused=$('#modalRoot :focus');
+    const hasTextFocus=!!focused?.matches('input,textarea');
+    const keyboardVisible=hasTextFocus && (viewport
+      ? viewport.height < window.innerHeight - 100
+      : false);
+    backdrop?.classList.toggle('keyboard-open',keyboardVisible);
+
+    if(keyboardVisible && focused){
+      requestAnimationFrame(()=>revealFocusedModalField(focused));
+    }
   }
   function revealFocusedModalField(target){
     const modal=$('.modal');
-    if(!modal||!target) return;
+    if(!modal||!target||!target.isConnected) return;
     const modalRect=modal.getBoundingClientRect();
     const fieldRect=target.getBoundingClientRect();
     const margin=18;
-    if(fieldRect.bottom>modalRect.bottom-margin) modal.scrollTop+=fieldRect.bottom-modalRect.bottom+margin;
-    else if(fieldRect.top<modalRect.top+margin) modal.scrollTop-=modalRect.top+margin-fieldRect.top;
+    if(fieldRect.bottom>modalRect.bottom-margin){
+      modal.scrollTop+=fieldRect.bottom-modalRect.bottom+margin;
+    }else if(fieldRect.top<modalRect.top+margin){
+      modal.scrollTop-=modalRect.top+margin-fieldRect.top;
+    }
   }
   syncVisualViewport();
   window.addEventListener('resize',syncVisualViewport,{passive:true});
@@ -279,17 +297,23 @@
   }
   document.addEventListener('focusin',event=>{
     if(!event.target.matches('#modalRoot input, #modalRoot select, #modalRoot textarea')) return;
-    const backdrop=$('.modal-backdrop');
-    backdrop?.classList.add('keyboard-open');
-    syncVisualViewport();
-    setTimeout(()=>revealFocusedModalField(event.target),280);
+    const target=event.target;
+    // Let Safari finish its native focus/keyboard operation before adjusting
+    // the modal. The visualViewport resize handler will take over when the
+    // keyboard is visible.
+    setTimeout(()=>{
+      if(document.activeElement!==target) return;
+      syncVisualViewport();
+      if(!window.visualViewport) revealFocusedModalField(target);
+    },260);
   });
   document.addEventListener('focusout',()=>{
     setTimeout(()=>{
-      if($('#modalRoot :focus')?.matches('input,select,textarea')) return;
+      const focused=$('#modalRoot :focus');
+      if(focused?.matches('input,select,textarea')) return;
       $('.modal-backdrop')?.classList.remove('keyboard-open');
       syncVisualViewport();
-    },180);
+    },220);
   });
 
   document.addEventListener('click',event=>{
