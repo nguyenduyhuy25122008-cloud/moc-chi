@@ -195,11 +195,26 @@
     syncVisualViewport();
   }
   function closeModal(){$('#modalRoot').innerHTML='';document.body.classList.remove('modal-open');}
+  let calculatorExpression='';
+  function formatInputMoney(value){const digits=String(value||'').replace(/\D/g,'');return digits?Number(digits).toLocaleString('vi-VN'):'';}
+  function updateCalculatorDisplay(){const input=$('#txAmount');if(!input)return;const tail=calculatorExpression.split(/[+\-×÷]/).pop()||'';input.value=formatInputMoney(tail);input.dataset.expression=calculatorExpression;}
+  function pressCalculatorKey(key){
+    const input=$('#txAmount');if(!input)return;
+    if(key==='AC'){calculatorExpression='';}
+    else if(key==='DEL'){calculatorExpression=calculatorExpression.slice(0,-1);}
+    else if(key==='OK'||key==='='){
+      const tokens=calculatorExpression.match(/\d+|[+\-×÷]/g)||[];
+      if(tokens.length && /^\d+$/.test(tokens[0])){let values=[],ops=[];for(let i=0;i<tokens.length;i++){if(i%2===0)values.push(Number(tokens[i]));else ops.push(tokens[i]);}for(const op of ['×','÷']){for(let i=0;i<ops.length;){if(ops[i]===op){values[i]=op==='×'?values[i]*values[i+1]:values[i]/values[i+1];values.splice(i+1,1);ops.splice(i,1);}else i++;}}let result=values[0];ops.forEach((op,i)=>{result=op==='+'?result+values[i+1]:result-values[i+1];});if(Number.isFinite(result)&&result>=0)calculatorExpression=String(Math.round(result));}
+    }else if(['+','-','×','÷'].includes(key)){if(calculatorExpression && !/[+\-×÷]$/.test(calculatorExpression))calculatorExpression+=key;}
+    else if(/^\d{1,2}$/.test(key)){if(calculatorExpression.length<18)calculatorExpression+=key;}
+    updateCalculatorDisplay();
+  }
   function openTransactionModal(tx=null){
+    calculatorExpression=tx?String(Math.round(Number(tx.amount)||0)):'';
     const type=tx?.type||'expense';
     const options=state.categories.filter(c=>c.type===type);
     const categoryId=tx?.categoryId||options[0]?.id||'';
-    openModal(tx?'Sửa giao dịch':'Thêm giao dịch',`<form id="transactionForm" data-form="transaction"><input type="hidden" name="id" value="${escapeAttr(tx?.id||'')}"><div class="type-switch"><button type="button" data-action="set-tx-type" data-type="expense" class="${type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-tx-type" data-type="income" class="${type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${type}"><div class="field"><label for="txAmount">SỐ TIỀN (VNĐ)</label><input class="amount-input" id="txAmount" name="amount" type="tel" inputmode="numeric" enterkeyhint="done" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="0" value="${tx?String(Math.round(Number(tx.amount)||0)): ''}" required></div><div class="form-two"><div class="field"><label for="txCategory">DANH MỤC</label><select id="txCategory" name="categoryId" required>${options.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===categoryId?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('')}</select></div><div class="field"><label for="txDate">NGÀY</label><input id="txDate" type="date" name="date" value="${escapeAttr(tx?.date||dateKey())}" required></div></div><div class="field"><label for="txNote">GHI CHÚ (KHÔNG BẮT BUỘC)</label><input id="txNote" name="note" maxlength="90" placeholder="Ví dụ: Cà phê với bạn" value="${escapeAttr(tx?.note||'')}"></div><div class="form-actions">${tx?'<button class="danger-button" data-action="delete-transaction" data-id="'+escapeAttr(tx.id)+'" type="button">Xóa</button>':''}<button class="primary-button" type="submit">${tx?'Lưu thay đổi':'Lưu giao dịch'}</button></div></form>`);
+    openModal(tx?'Sửa giao dịch':'Thêm giao dịch',`<form id="transactionForm" data-form="transaction"><input type="hidden" name="id" value="${escapeAttr(tx?.id||'')}"><div class="type-switch"><button type="button" data-action="set-tx-type" data-type="expense" class="${type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-tx-type" data-type="income" class="${type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${type}"><div class="field"><label for="txAmount">SỐ TIỀN (VNĐ)</label><input class="amount-input" id="txAmount" name="amount" type="text" inputmode="none" autocomplete="off" placeholder="0" value="${tx?Number(tx.amount).toLocaleString('vi-VN'): ''}" readonly required><div class="calculator-pad" aria-label="Bàn phím máy tính"><button type="button" data-action="calc-key" data-key="7">7</button><button type="button" data-action="calc-key" data-key="8">8</button><button type="button" data-action="calc-key" data-key="9">9</button><button type="button" data-action="calc-key" data-key="÷">÷</button><button type="button" data-action="calc-key" data-key="4">4</button><button type="button" data-action="calc-key" data-key="5">5</button><button type="button" data-action="calc-key" data-key="6">6</button><button type="button" data-action="calc-key" data-key="×">×</button><button type="button" data-action="calc-key" data-key="1">1</button><button type="button" data-action="calc-key" data-key="2">2</button><button type="button" data-action="calc-key" data-key="3">3</button><button type="button" data-action="calc-key" data-key="-">−</button><button type="button" data-action="calc-key" data-key="0">0</button><button type="button" data-action="calc-key" data-key="00">00</button><button type="button" data-action="calc-key" data-key="+">+</button><button type="button" class="calc-clear" data-action="calc-key" data-key="AC">AC</button><button type="button" class="calc-delete" data-action="calc-key" data-key="DEL">Del</button><button type="button" class="calc-ok" data-action="calc-key" data-key="OK">OK</button></div></div><div class="form-two"><div class="field"><label for="txCategory">DANH MỤC</label><select id="txCategory" name="categoryId" required>${options.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===categoryId?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('')}</select></div><div class="field"><label for="txDate">NGÀY</label><input id="txDate" type="date" name="date" value="${escapeAttr(tx?.date||dateKey())}" required></div></div><div class="field"><label for="txNote">GHI CHÚ (KHÔNG BẮT BUỘC)</label><input id="txNote" name="note" maxlength="90" placeholder="Ví dụ: Cà phê với bạn" value="${escapeAttr(tx?.note||'')}"></div><div class="form-actions">${tx?'<button class="danger-button" data-action="delete-transaction" data-id="'+escapeAttr(tx.id)+'" type="button">Xóa</button>':''}<button class="primary-button" type="submit">${tx?'Lưu thay đổi':'Lưu giao dịch'}</button></div></form>`);
     // Do not autofocus the amount field: on iPhone that opens the keyboard over the form.
   }
   function refreshTxCategoryOptions(type,selected=''){
@@ -320,6 +335,7 @@
     const nav=event.target.closest('[data-nav]');if(nav){event.preventDefault();navigate(nav.dataset.nav);return;}
     const action=event.target.closest('[data-action]');if(!action)return;
     const kind=action.dataset.action;
+    if(kind==='calc-key'){pressCalculatorKey(action.dataset.key);return;}
     if(kind==='close-modal'){closeModal();return;}
     if(kind==='backdrop-close'&&event.target===action){closeModal();return;}
     if(kind==='calendar-prev'){changeCalendarMonth(-1);return;}
@@ -345,7 +361,7 @@
     const form=event.target;if(!form.matches('[data-form]'))return;event.preventDefault();
     if(form.dataset.form==='transaction'){
       const fd=new FormData(form),type=String(fd.get('type')),categoryId=String(fd.get('categoryId')||''),cat=state.categories.find(c=>c.id===categoryId);
-      const amount=Number(String(fd.get('amount')||'').replace(/[^\d.-]/g,''));const date=String(fd.get('date')||'');
+      const amount=Number(String(fd.get('amount')||'').replace(/[^\d]/g,''));const date=String(fd.get('date')||'');
       if(!Number.isFinite(amount)||amount<=0){showToast('Vui lòng nhập số tiền lớn hơn 0.');return;}
       if(!cat){showToast('Hãy chọn hoặc tạo một danh mục phù hợp.');return;}
       if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){showToast('Vui lòng chọn ngày hợp lệ.');return;}

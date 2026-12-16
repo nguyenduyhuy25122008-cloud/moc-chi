@@ -1,4 +1,4 @@
-const CACHE_NAME = 'moc-chi-shell-v5';
+const CACHE_NAME = 'moc-chi-shell-v6';
 const APP_SHELL = [
   './',
   './index.html',
