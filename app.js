@@ -32,6 +32,8 @@
   let state = loadState();
   let activeView = 'overview';
   let selectedMonth = monthKey();
+  let calendarMonth = monthKey();
+  let selectedCalendarDate = dateKey();
   let categoryFilter = 'expense';
   let hideBalance = false;
   let deferredInstallPrompt = null;
@@ -105,6 +107,71 @@
       <div class="stats-grid"><section class="panel"><h2 class="panel-title">Chi tiêu theo danh mục</h2><p class="panel-subtitle">Tỷ trọng từng nhóm trong tháng đã chọn</p><div class="chart-wrap">${renderDonut(items,t.expense)}<div class="donut-center"><small>Tổng chi</small><strong>${money(t.expense)}</strong></div></div>${items.length?`<div class="legend-list">${legend}</div>`:`<div class="empty-state"><strong>Chưa có dữ liệu</strong><p>Giao dịch chi trong tháng sẽ xuất hiện ở đây.</p></div>`}</section>
       <section class="panel"><h2 class="panel-title">Tổng kết tháng</h2><p class="panel-subtitle">Tổng hợp thu chi trong tháng ${selectedMonth.split('-').reverse().join('/')}</p><div class="stats-summary"><div class="summary-tile"><small>Tổng thu</small><strong style="color:var(--green-2)">${money(t.income)}</strong></div><div class="summary-tile"><small>Tổng chi</small><strong>${money(t.expense)}</strong></div><div class="summary-tile"><small>Chênh lệch</small><strong>${money(t.income-t.expense)}</strong></div><div class="summary-tile"><small>Số giao dịch</small><strong>${state.transactions.filter(x=>x.date?.startsWith(selectedMonth)).length}</strong></div></div><div class="section-head"><h2>Khoản chi nổi bật</h2></div>${items.slice(0,5).length?items.slice(0,5).map((item,i)=>`<div class="transaction-row"><div class="category-icon" style="background:${hexToRgba(item.color,.16)}">${escapeHTML(item.icon)}</div><div class="transaction-info"><strong>${escapeHTML(item.name)}</strong><small>${t.expense?Math.round(item.amount/t.expense*100):0}% tổng chi</small></div><div class="transaction-amount">${money(item.amount)}</div></div>`).join(''):`<div class="empty-state"><p>Chưa có khoản chi nào.</p></div>`}</section></div>`;
   }
+  function compactMoney(value){
+    const amount = Math.abs(Number(value)||0);
+    if(amount >= 1000000) return `${(amount/1000000).toLocaleString('vi-VN',{maximumFractionDigits:1})}tr`;
+    if(amount >= 1000) return `${Math.round(amount/1000).toLocaleString('vi-VN')}k`;
+    return number(amount);
+  }
+  function monthName(month){
+    const [year,monthNumber]=month.split('-').map(Number);
+    return `Tháng ${monthNumber} năm ${year}`;
+  }
+  function changeCalendarMonth(delta){
+    const [year,month]=calendarMonth.split('-').map(Number);
+    const next=new Date(year,month-1+delta,1);
+    calendarMonth=monthKey(next);
+    const wantedDay=Number(selectedCalendarDate.slice(8,10))||1;
+    const lastDay=new Date(next.getFullYear(),next.getMonth()+1,0).getDate();
+    selectedCalendarDate=dateKey(new Date(next.getFullYear(),next.getMonth(),Math.min(wantedDay,lastDay)));
+    render();
+  }
+  function renderCalendar(){
+    const [year,month]=calendarMonth.split('-').map(Number);
+    const first=new Date(year,month-1,1);
+    const offset=(first.getDay()+6)%7; // Monday-first calendar
+    const daysInMonth=new Date(year,month,0).getDate();
+    const cellCount=Math.ceil((offset+daysInMonth)/7)*7;
+    const gridStart=new Date(year,month-1,1-offset);
+    const byDate=new Map();
+    state.transactions.forEach(tx=>{
+      if(!tx.date) return;
+      if(!byDate.has(tx.date)) byDate.set(tx.date,{income:0,expense:0,transactions:[]});
+      const day=byDate.get(tx.date);
+      day[tx.type]+=Number(tx.amount)||0;
+      day.transactions.push(tx);
+    });
+    const cells=Array.from({length:cellCount},(_,index)=>{
+      const date=new Date(gridStart.getFullYear(),gridStart.getMonth(),gridStart.getDate()+index);
+      const key=dateKey(date), day=byDate.get(key)||{income:0,expense:0,transactions:[]};
+      const classes=['calendar-day'];
+      if(key.slice(0,7)!==calendarMonth) classes.push('outside-month');
+      if(key===selectedCalendarDate) classes.push('selected');
+      if(key===dateKey()) classes.push('today');
+      const amounts=(day.income||day.expense)
+        ? `<span class="calendar-day-amounts">${day.income?`<small class="income">+${compactMoney(day.income)}</small>`:''}${day.expense?`<small class="expense">−${compactMoney(day.expense)}</small>`:''}</span>`
+        : '<span class="calendar-day-amounts empty"></span>';
+      return `<button class="${classes.join(' ')}" data-action="calendar-day" data-date="${key}" type="button" aria-label="${prettyDate(key)}, thu ${money(day.income)}, chi ${money(day.expense)}"><span class="day-number">${date.getDate()}</span>${amounts}</button>`;
+    }).join('');
+    const monthly=totals(calendarMonth);
+    const selected=byDate.get(selectedCalendarDate)||{income:0,expense:0,transactions:[]};
+    const selectedTransactions=[...selected.transactions].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+    const dayLabel=prettyDate(selectedCalendarDate);
+    return `<div class="page-heading calendar-page-heading"><div><div class="eyebrow">Theo dõi dòng tiền mỗi ngày</div><h1>Lịch thu chi</h1></div></div>
+      <section class="calendar-panel" aria-label="Lịch giao dịch theo tháng">
+        <div class="calendar-toolbar"><button class="calendar-month-arrow" data-action="calendar-prev" type="button" aria-label="Tháng trước">‹</button><strong>${monthName(calendarMonth)}</strong><button class="calendar-month-arrow" data-action="calendar-next" type="button" aria-label="Tháng sau">›</button></div>
+        <div class="calendar-weekdays"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+        <div class="calendar-grid">${cells}</div>
+        <div class="calendar-legend"><span><i class="income-dot"></i> Thu</span><span><i class="expense-dot"></i> Chi</span><span class="calendar-hint">Chọn một ngày để xem chi tiết</span></div>
+      </section>
+      <section class="calendar-summary" aria-label="Tổng kết tháng">
+        <div><small>Thu nhập</small><strong class="income">${money(monthly.income)}</strong></div>
+        <div><small>Chi tiêu</small><strong class="expense">${money(monthly.expense)}</strong></div>
+        <div><small>Chênh lệch</small><strong class="${monthly.income-monthly.expense>=0?'income':'expense'}">${monthly.income-monthly.expense>=0?'+':'−'}${money(Math.abs(monthly.income-monthly.expense))}</strong></div>
+      </section>
+      <div class="section-head calendar-day-heading"><h2>${dayLabel}</h2><span class="calendar-day-net ${selected.income-selected.expense>=0?'income':'expense'}">${selected.income-selected.expense>=0?'+':'−'}${money(Math.abs(selected.income-selected.expense))}</span></div>
+      <section class="transaction-list calendar-transactions">${selectedTransactions.length?selectedTransactions.map(transactionRow).join(''):`<div class="empty-state"><div class="empty-emoji">🌱</div><strong>Chưa có giao dịch trong ngày này</strong><p>Chọn ngày khác hoặc thêm một khoản thu chi mới.</p></div>`}</section>`;
+  }
   function renderCategories(){
     const cats=state.categories.filter(c=>c.type===categoryFilter);
     return `<div class="page-heading"><div><div class="eyebrow">Cá nhân hóa cách theo dõi</div><h1>Danh mục của bạn</h1></div></div><div class="category-tabs"><button class="pill-tab ${categoryFilter==='expense'?'active':''}" data-action="category-filter" data-type="expense" type="button">Khoản chi</button><button class="pill-tab ${categoryFilter==='income'?'active':''}" data-action="category-filter" data-type="income" type="button">Khoản thu</button></div><div class="category-list">${cats.map(c=>`<div class="category-card"><div class="category-icon" style="background:${hexToRgba(c.color,.17)}">${escapeHTML(c.icon)}</div><div class="cat-text"><strong>${escapeHTML(c.name)}</strong><small>${c.type==='expense'?'Danh mục chi':'Danh mục thu'}</small></div><div class="category-actions"><button class="mini-action" data-action="edit-category" data-id="${escapeAttr(c.id)}" type="button" aria-label="Sửa ${escapeAttr(c.name)}"><svg viewBox="0 0 24 24"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.5 6 3.5 3.5"/></svg></button><button class="mini-action" data-action="delete-category" data-id="${escapeAttr(c.id)}" type="button" aria-label="Xóa ${escapeAttr(c.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></div>`).join('')}<button class="add-category-card" data-action="add-category" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Thêm danh mục mới</button></div>`;
@@ -114,7 +181,7 @@
   }
   function render(){
     setTheme();
-    const views={overview:renderOverview,statistics:renderStatistics,categories:renderCategories,data:renderData};
+    const views={overview:renderOverview,calendar:renderCalendar,statistics:renderStatistics,categories:renderCategories,data:renderData};
     $('#mainContent').innerHTML=(views[activeView]||renderOverview)();
     $$('.nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.nav===activeView));
   }
@@ -124,14 +191,16 @@
   function hexToRgba(hex,alpha){const m=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex||'');if(!m)return `rgba(130,145,130,${alpha})`;return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${alpha})`;}
   function openModal(title,body){
     $('#modalRoot').innerHTML=`<div class="modal-backdrop" data-action="backdrop-close"><section class="modal" role="dialog" aria-modal="true" aria-label="${escapeAttr(title)}"><div class="modal-header"><h2>${escapeHTML(title)}</h2><button class="close-modal" data-action="close-modal" type="button" aria-label="Đóng">×</button></div>${body}</section></div>`;
+    document.body.classList.add('modal-open');
+    syncVisualViewport();
   }
-  function closeModal(){$('#modalRoot').innerHTML='';}
+  function closeModal(){$('#modalRoot').innerHTML='';document.body.classList.remove('modal-open');}
   function openTransactionModal(tx=null){
     const type=tx?.type||'expense';
     const options=state.categories.filter(c=>c.type===type);
     const categoryId=tx?.categoryId||options[0]?.id||'';
     openModal(tx?'Sửa giao dịch':'Thêm giao dịch',`<form id="transactionForm" data-form="transaction"><input type="hidden" name="id" value="${escapeAttr(tx?.id||'')}"><div class="type-switch"><button type="button" data-action="set-tx-type" data-type="expense" class="${type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-tx-type" data-type="income" class="${type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${type}"><div class="field"><label for="txAmount">SỐ TIỀN (VNĐ)</label><input class="amount-input" id="txAmount" name="amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${tx?number(tx.amount):''}" required></div><div class="form-two"><div class="field"><label for="txCategory">DANH MỤC</label><select id="txCategory" name="categoryId" required>${options.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===categoryId?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('')}</select></div><div class="field"><label for="txDate">NGÀY</label><input id="txDate" type="date" name="date" value="${escapeAttr(tx?.date||dateKey())}" required></div></div><div class="field"><label for="txNote">GHI CHÚ (KHÔNG BẮT BUỘC)</label><input id="txNote" name="note" maxlength="90" placeholder="Ví dụ: Cà phê với bạn" value="${escapeAttr(tx?.note||'')}"></div><div class="form-actions">${tx?'<button class="danger-button" data-action="delete-transaction" data-id="'+escapeAttr(tx.id)+'" type="button">Xóa</button>':''}<button class="primary-button" type="submit">${tx?'Lưu thay đổi':'Lưu giao dịch'}</button></div></form>`);
-    $('#txAmount')?.focus();
+    // Do not autofocus the amount field: on iPhone that opens the keyboard over the form.
   }
   function refreshTxCategoryOptions(type,selected=''){
     const select=$('#txCategory'); if(!select)return;
@@ -186,12 +255,52 @@
     reader.onerror=()=>showToast('Không đọc được tệp đã chọn.');reader.readAsText(file);
   }
 
+  function syncVisualViewport(){
+    const viewport=window.visualViewport;
+    const height=viewport?.height||window.innerHeight;
+    const top=viewport?.offsetTop||0;
+    document.documentElement.style.setProperty('--vv-height',`${height}px`);
+    document.documentElement.style.setProperty('--vv-top',`${top}px`);
+  }
+  function revealFocusedModalField(target){
+    const modal=$('.modal');
+    if(!modal||!target) return;
+    const modalRect=modal.getBoundingClientRect();
+    const fieldRect=target.getBoundingClientRect();
+    const margin=18;
+    if(fieldRect.bottom>modalRect.bottom-margin) modal.scrollTop+=fieldRect.bottom-modalRect.bottom+margin;
+    else if(fieldRect.top<modalRect.top+margin) modal.scrollTop-=modalRect.top+margin-fieldRect.top;
+  }
+  syncVisualViewport();
+  window.addEventListener('resize',syncVisualViewport,{passive:true});
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',syncVisualViewport,{passive:true});
+    window.visualViewport.addEventListener('scroll',syncVisualViewport,{passive:true});
+  }
+  document.addEventListener('focusin',event=>{
+    if(!event.target.matches('#modalRoot input, #modalRoot select, #modalRoot textarea')) return;
+    const backdrop=$('.modal-backdrop');
+    backdrop?.classList.add('keyboard-open');
+    syncVisualViewport();
+    setTimeout(()=>revealFocusedModalField(event.target),280);
+  });
+  document.addEventListener('focusout',()=>{
+    setTimeout(()=>{
+      if($('#modalRoot :focus')?.matches('input,select,textarea')) return;
+      $('.modal-backdrop')?.classList.remove('keyboard-open');
+      syncVisualViewport();
+    },180);
+  });
+
   document.addEventListener('click',event=>{
     const nav=event.target.closest('[data-nav]');if(nav){event.preventDefault();navigate(nav.dataset.nav);return;}
     const action=event.target.closest('[data-action]');if(!action)return;
     const kind=action.dataset.action;
     if(kind==='close-modal'){closeModal();return;}
     if(kind==='backdrop-close'&&event.target===action){closeModal();return;}
+    if(kind==='calendar-prev'){changeCalendarMonth(-1);return;}
+    if(kind==='calendar-next'){changeCalendarMonth(1);return;}
+    if(kind==='calendar-day'){selectedCalendarDate=action.dataset.date;calendarMonth=selectedCalendarDate.slice(0,7);render();return;}
     if(kind==='add-category'){openCategoryModal();return;}
     if(kind==='edit-category'){const c=state.categories.find(x=>x.id===action.dataset.id);if(c)openCategoryModal(c);return;}
     if(kind==='delete-category'){
