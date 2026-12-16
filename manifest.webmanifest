@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Mộc Chi — Quản lý chi tiêu",
+  "short_name": "Mộc Chi",
+  "description": "Quản lý thu chi cá nhân, riêng tư và hoạt động offline.",
+  "lang": "vi-VN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f7f3",
+  "theme_color": "#354b3c",
+  "icons": [
+    {"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},
+    {"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

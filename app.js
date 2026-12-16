@@ -1,0 +1,256 @@
+(() => {
+  'use strict';
+  const STORAGE_KEY = 'moc-chi-data-v1';
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const now = new Date();
+  const monthKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`;
+  const dateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+  const makeId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+  const money = value => new Intl.NumberFormat('vi-VN', {style:'currency',currency:'VND',maximumFractionDigits:0}).format(Number(value)||0);
+  const number = value => new Intl.NumberFormat('vi-VN').format(Number(value)||0);
+  const prettyDate = value => {
+    if (!value) return '';
+    const [y,m,d] = value.split('-').map(Number);
+    return `${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`;
+  };
+  const defaultCategories = [
+    {id:'e-food',type:'expense',name:'Ăn uống',icon:'🍜',color:'#D9A66B'},
+    {id:'e-transport',type:'expense',name:'Di chuyển',icon:'🛵',color:'#7D9BB5'},
+    {id:'e-shopping',type:'expense',name:'Mua sắm',icon:'🛍️',color:'#C18BA8'},
+    {id:'e-bills',type:'expense',name:'Hóa đơn',icon:'🧾',color:'#8D9B83'},
+    {id:'e-study',type:'expense',name:'Học tập',icon:'📚',color:'#A18BC4'},
+    {id:'e-entertain',type:'expense',name:'Giải trí',icon:'🎮',color:'#D58B75'},
+    {id:'e-health',type:'expense',name:'Sức khỏe',icon:'🌿',color:'#71A58A'},
+    {id:'e-other',type:'expense',name:'Khác',icon:'📦',color:'#929A96'},
+    {id:'i-salary',type:'income',name:'Lương',icon:'💼',color:'#6F9B79'},
+    {id:'i-allowance',type:'income',name:'Tiền phụ cấp',icon:'💵',color:'#83A7A0'},
+    {id:'i-gift',type:'income',name:'Quà tặng',icon:'🎁',color:'#C69A70'},
+    {id:'i-other',type:'income',name:'Thu nhập khác',icon:'✨',color:'#A18BC4'}
+  ];
+  const seed = () => ({version:1,categories:defaultCategories.map(x=>({...x})),transactions:[],settings:{theme:'light'}});
+  let state = loadState();
+  let activeView = 'overview';
+  let selectedMonth = monthKey();
+  let categoryFilter = 'expense';
+  let hideBalance = false;
+  let deferredInstallPrompt = null;
+  let toastTimer;
+
+  function loadState(){
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return seed();
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.transactions)) return seed();
+      return {version:1,categories:parsed.categories,transactions:parsed.transactions,settings:{theme:parsed.settings?.theme === 'dark' ? 'dark' : 'light'}};
+    } catch { return seed(); }
+  }
+  function saveState(){
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    catch { showToast('Không thể lưu dữ liệu. Bộ nhớ trình duyệt có thể đã đầy.'); }
+  }
+  function showToast(message){
+    const node = $('#toast'); node.textContent = message; node.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(()=>node.classList.remove('show'),2600);
+  }
+  function setTheme(){
+    document.documentElement.dataset.theme = state.settings.theme;
+    $('#themeIcon').innerHTML = state.settings.theme === 'dark'
+      ? '<path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.6 8.6 0 1 0 20.5 15.5Z"/>'
+      : '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>';
+    document.querySelector('meta[name="theme-color"]').content = state.settings.theme === 'dark' ? '#151b17' : '#354b3c';
+  }
+  function categoryFor(tx){ return state.categories.find(c=>c.id===tx.categoryId) || {name:tx.categoryName||'Danh mục đã xóa',icon:'📦',color:'#929A96'}; }
+  function totals(month){
+    const list = state.transactions.filter(t=>!month || t.date?.startsWith(month));
+    return {
+      income:list.filter(t=>t.type==='income').reduce((s,t)=>s+Number(t.amount),0),
+      expense:list.filter(t=>t.type==='expense').reduce((s,t)=>s+Number(t.amount),0)
+    };
+  }
+  function signedAmount(tx){return `${tx.type==='income'?'+':'−'}${money(tx.amount)}`;}
+  function transactionRow(tx){
+    const cat = categoryFor(tx);
+    return `<div class="transaction-row" role="button" tabindex="0" data-action="edit-transaction" data-id="${escapeAttr(tx.id)}" aria-label="Sửa giao dịch ${escapeAttr(tx.note || cat.name)}">
+      <div class="category-icon" style="background:${hexToRgba(cat.color,.16)}">${escapeHTML(cat.icon)}</div>
+      <div class="transaction-info"><strong>${escapeHTML(tx.note?.trim() || cat.name)}</strong><small>${escapeHTML(cat.name)} · ${prettyDate(tx.date)}</small></div>
+      <div class="transaction-amount ${tx.type}">${signedAmount(tx)}</div>
+    </div>`;
+  }
+  function renderOverview(){
+    const t = totals(selectedMonth), all = totals(null), balance = all.income-all.expense;
+    const recent = [...state.transactions].sort((a,b)=>b.date.localeCompare(a.date) || (b.createdAt||0)-(a.createdAt||0)).slice(0,7);
+    return `<div class="page-heading"><div><div class="eyebrow">Chào bạn, hôm nay thế nào?</div><h1>Tổng quan tài chính</h1></div><label class="month-control" title="Chọn tháng"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><input type="month" id="overviewMonth" value="${selectedMonth}" aria-label="Chọn tháng"></label></div>
+      <section class="overview-grid" aria-label="Tình hình tài chính">
+        <div class="balance-card"><div class="balance-top"><span class="balance-label">Số dư hiện tại · Tất cả giao dịch</span><button class="privacy-btn" id="privacyBtn" type="button" aria-label="Ẩn hoặc hiện số dư"><svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div class="balance-number">${hideBalance?'••••••••':money(balance)}</div><div class="balance-foot"><div><span>Thu tháng này</span><strong class="income-text">${hideBalance?'••••••':money(t.income)}</strong></div><div><span>Chi tháng này</span><strong class="expense-text">${hideBalance?'••••••':money(t.expense)}</strong></div></div></div>
+        <div class="stat-pair"><div class="mini-stat"><div class="mini-icon income"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></div><div><small>Tổng thu tháng</small><strong>${hideBalance?'••••••':money(t.income)}</strong></div></div><div class="mini-stat"><div class="mini-icon expense"><svg viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></div><div><small>Tổng chi tháng</small><strong>${hideBalance?'••••••':money(t.expense)}</strong></div></div></div>
+      </section>
+      <div class="section-head"><h2>Giao dịch gần đây</h2><button class="text-button" data-nav="statistics" type="button">Xem thống kê →</button></div>
+      <section class="transaction-list">${recent.length?recent.map(transactionRow).join(''):`<div class="empty-state"><div class="empty-emoji">🌱</div><strong>Chưa có giao dịch nào</strong><p>Thêm giao dịch đầu tiên để bắt đầu theo dõi chi tiêu.</p></div>`}</section>`;
+  }
+  function renderDonut(items,total){
+    const radius=78,circ=2*Math.PI*radius; let offset=0;
+    const circles=items.map(item=>{
+      const length=total?item.amount/total*circ:0; const circle=`<circle cx="110" cy="110" r="${radius}" fill="none" stroke="${escapeAttr(item.color)}" stroke-width="19" stroke-dasharray="${length} ${circ-length}" stroke-dashoffset="${-offset}" stroke-linecap="butt"/>`; offset+=length; return circle;
+    }).join('');
+    return `<svg class="donut-svg" viewBox="0 0 220 220" role="img" aria-label="Biểu đồ tỷ trọng chi tiêu theo danh mục"><circle cx="110" cy="110" r="${radius}" fill="none" stroke="var(--surface-2)" stroke-width="19"/>${circles||''}</svg>`;
+  }
+  function renderStatistics(){
+    const t=totals(selectedMonth); const grouped={};
+    state.transactions.filter(tx=>tx.type==='expense'&&tx.date?.startsWith(selectedMonth)).forEach(tx=>{const c=categoryFor(tx);const key=tx.categoryId||c.name;if(!grouped[key])grouped[key]={name:c.name,icon:c.icon,color:c.color,amount:0};grouped[key].amount+=Number(tx.amount);});
+    const items=Object.values(grouped).sort((a,b)=>b.amount-a.amount); const max=items[0]?.amount||0;
+    const legend=items.map(item=>`<div class="legend-row"><span class="legend-dot" style="background:${escapeAttr(item.color)}"></span><span class="legend-name">${escapeHTML(item.icon)} ${escapeHTML(item.name)}</span><strong class="legend-value">${money(item.amount)}</strong><span class="legend-percent">${t.expense?Math.round(item.amount/t.expense*100):0}%</span></div>`).join('');
+    return `<div class="page-heading"><div><div class="eyebrow">Hiểu rõ dòng tiền của bạn</div><h1>Thống kê chi tiêu</h1></div><label class="month-control"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg><input type="month" id="statsMonth" value="${selectedMonth}" aria-label="Lọc thống kê theo tháng"></label></div>
+      <div class="stats-grid"><section class="panel"><h2 class="panel-title">Chi tiêu theo danh mục</h2><p class="panel-subtitle">Tỷ trọng từng nhóm trong tháng đã chọn</p><div class="chart-wrap">${renderDonut(items,t.expense)}<div class="donut-center"><small>Tổng chi</small><strong>${money(t.expense)}</strong></div></div>${items.length?`<div class="legend-list">${legend}</div>`:`<div class="empty-state"><strong>Chưa có dữ liệu</strong><p>Giao dịch chi trong tháng sẽ xuất hiện ở đây.</p></div>`}</section>
+      <section class="panel"><h2 class="panel-title">Tổng kết tháng</h2><p class="panel-subtitle">Tổng hợp thu chi trong tháng ${selectedMonth.split('-').reverse().join('/')}</p><div class="stats-summary"><div class="summary-tile"><small>Tổng thu</small><strong style="color:var(--green-2)">${money(t.income)}</strong></div><div class="summary-tile"><small>Tổng chi</small><strong>${money(t.expense)}</strong></div><div class="summary-tile"><small>Chênh lệch</small><strong>${money(t.income-t.expense)}</strong></div><div class="summary-tile"><small>Số giao dịch</small><strong>${state.transactions.filter(x=>x.date?.startsWith(selectedMonth)).length}</strong></div></div><div class="section-head"><h2>Khoản chi nổi bật</h2></div>${items.slice(0,5).length?items.slice(0,5).map((item,i)=>`<div class="transaction-row"><div class="category-icon" style="background:${hexToRgba(item.color,.16)}">${escapeHTML(item.icon)}</div><div class="transaction-info"><strong>${escapeHTML(item.name)}</strong><small>${t.expense?Math.round(item.amount/t.expense*100):0}% tổng chi</small></div><div class="transaction-amount">${money(item.amount)}</div></div>`).join(''):`<div class="empty-state"><p>Chưa có khoản chi nào.</p></div>`}</section></div>`;
+  }
+  function renderCategories(){
+    const cats=state.categories.filter(c=>c.type===categoryFilter);
+    return `<div class="page-heading"><div><div class="eyebrow">Cá nhân hóa cách theo dõi</div><h1>Danh mục của bạn</h1></div></div><div class="category-tabs"><button class="pill-tab ${categoryFilter==='expense'?'active':''}" data-action="category-filter" data-type="expense" type="button">Khoản chi</button><button class="pill-tab ${categoryFilter==='income'?'active':''}" data-action="category-filter" data-type="income" type="button">Khoản thu</button></div><div class="category-list">${cats.map(c=>`<div class="category-card"><div class="category-icon" style="background:${hexToRgba(c.color,.17)}">${escapeHTML(c.icon)}</div><div class="cat-text"><strong>${escapeHTML(c.name)}</strong><small>${c.type==='expense'?'Danh mục chi':'Danh mục thu'}</small></div><div class="category-actions"><button class="mini-action" data-action="edit-category" data-id="${escapeAttr(c.id)}" type="button" aria-label="Sửa ${escapeAttr(c.name)}"><svg viewBox="0 0 24 24"><path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z"/><path d="m14.5 6 3.5 3.5"/></svg></button><button class="mini-action" data-action="delete-category" data-id="${escapeAttr(c.id)}" type="button" aria-label="Xóa ${escapeAttr(c.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></div>`).join('')}<button class="add-category-card" data-action="add-category" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Thêm danh mục mới</button></div>`;
+  }
+  function renderData(){
+    return `<div class="page-heading"><div><div class="eyebrow">Dữ liệu luôn trong tầm kiểm soát</div><h1>Lưu trữ & sao lưu</h1></div></div><div class="data-grid"><section class="data-card"><div class="data-icon"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg></div><h3>Xuất bản sao lưu</h3><p>Tải toàn bộ danh mục, giao dịch và cài đặt thành tệp để cất giữ an toàn.</p><button class="primary-button full-button" data-action="export-json" type="button">Xuất dữ liệu JSON</button><button class="secondary-button full-button" style="margin-top:8px" data-action="export-csv" type="button">Xuất giao dịch CSV</button></section><section class="data-card"><div class="data-icon"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 17v4h16v-4"/></svg></div><h3>Khôi phục dữ liệu</h3><p>Nhập tệp JSON đã sao lưu hoặc thêm giao dịch từ tệp CSV.</p><button class="primary-button full-button" data-action="import-data" type="button">Chọn tệp để nhập</button><input id="importFile" type="file" accept=".json,.csv,application/json,text/csv" hidden></section></div><div class="privacy-note"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg><div><strong>Riêng tư theo mặc định.</strong><br>Dữ liệu được lưu trên trình duyệt của thiết bị này, không cần tài khoản và không tự gửi lên máy chủ. Hãy xuất bản sao lưu định kỳ để tránh mất dữ liệu khi xóa dữ liệu trình duyệt hoặc đổi máy.</div></div><div class="privacy-note"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg><div><strong>Đang dùng ${state.transactions.length} giao dịch và ${state.categories.length} danh mục.</strong><br>Ứng dụng có thể tiếp tục sử dụng khi offline sau lần mở đầu tiên trên trình duyệt hỗ trợ PWA.</div></div>`;
+  }
+  function render(){
+    setTheme();
+    const views={overview:renderOverview,statistics:renderStatistics,categories:renderCategories,data:renderData};
+    $('#mainContent').innerHTML=(views[activeView]||renderOverview)();
+    $$('.nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.nav===activeView));
+  }
+  function navigate(view){activeView=view;render();$('#mainContent').focus({preventScroll:true});window.scrollTo({top:0,behavior:'smooth'});}
+  function escapeHTML(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+  function escapeAttr(value){return escapeHTML(value).replace(/`/g,'&#96;');}
+  function hexToRgba(hex,alpha){const m=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex||'');if(!m)return `rgba(130,145,130,${alpha})`;return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${alpha})`;}
+  function openModal(title,body){
+    $('#modalRoot').innerHTML=`<div class="modal-backdrop" data-action="backdrop-close"><section class="modal" role="dialog" aria-modal="true" aria-label="${escapeAttr(title)}"><div class="modal-header"><h2>${escapeHTML(title)}</h2><button class="close-modal" data-action="close-modal" type="button" aria-label="Đóng">×</button></div>${body}</section></div>`;
+  }
+  function closeModal(){$('#modalRoot').innerHTML='';}
+  function openTransactionModal(tx=null){
+    const type=tx?.type||'expense';
+    const options=state.categories.filter(c=>c.type===type);
+    const categoryId=tx?.categoryId||options[0]?.id||'';
+    openModal(tx?'Sửa giao dịch':'Thêm giao dịch',`<form id="transactionForm" data-form="transaction"><input type="hidden" name="id" value="${escapeAttr(tx?.id||'')}"><div class="type-switch"><button type="button" data-action="set-tx-type" data-type="expense" class="${type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-tx-type" data-type="income" class="${type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${type}"><div class="field"><label for="txAmount">SỐ TIỀN (VNĐ)</label><input class="amount-input" id="txAmount" name="amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${tx?number(tx.amount):''}" required></div><div class="form-two"><div class="field"><label for="txCategory">DANH MỤC</label><select id="txCategory" name="categoryId" required>${options.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===categoryId?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('')}</select></div><div class="field"><label for="txDate">NGÀY</label><input id="txDate" type="date" name="date" value="${escapeAttr(tx?.date||dateKey())}" required></div></div><div class="field"><label for="txNote">GHI CHÚ (KHÔNG BẮT BUỘC)</label><input id="txNote" name="note" maxlength="90" placeholder="Ví dụ: Cà phê với bạn" value="${escapeAttr(tx?.note||'')}"></div><div class="form-actions">${tx?'<button class="danger-button" data-action="delete-transaction" data-id="'+escapeAttr(tx.id)+'" type="button">Xóa</button>':''}<button class="primary-button" type="submit">${tx?'Lưu thay đổi':'Lưu giao dịch'}</button></div></form>`);
+    $('#txAmount')?.focus();
+  }
+  function refreshTxCategoryOptions(type,selected=''){
+    const select=$('#txCategory'); if(!select)return;
+    const cats=state.categories.filter(c=>c.type===type);
+    select.innerHTML=cats.map(c=>`<option value="${escapeAttr(c.id)}" ${c.id===selected?'selected':''}>${escapeHTML(c.icon)} ${escapeHTML(c.name)}</option>`).join('');
+    if(!cats.length) select.innerHTML='<option value="">Chưa có danh mục — hãy tạo mới</option>';
+    $('#transactionForm [name="type"]').value=type;
+  }
+  function openCategoryModal(category=null){
+    const c=category||{type:categoryFilter,name:'',icon:'✨',color:'#8D9B83'};
+    openModal(category?'Chỉnh sửa danh mục':'Thêm danh mục',`<form id="categoryForm" data-form="category"><input type="hidden" name="id" value="${escapeAttr(c.id||'')}"><div class="field"><label>LOẠI DANH MỤC</label><div class="type-switch" style="margin:0"><button type="button" data-action="set-cat-type" data-type="expense" class="${c.type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-cat-type" data-type="income" class="${c.type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${c.type}"></div><div class="field"><label for="catName">TÊN DANH MỤC</label><input id="catName" name="name" maxlength="28" placeholder="Ví dụ: Đi xem phim" value="${escapeAttr(c.name)}" required></div><div class="field"><label>ICON VÀ MÀU SẮC</label><div class="icon-color-row"><div class="emoji-input"><input name="icon" aria-label="Biểu tượng" maxlength="6" value="${escapeAttr(c.icon)}"><input name="colorText" aria-label="Mã màu" value="${escapeAttr(c.color)}" maxlength="7" style="flex:1;text-align:left;font-size:12px"></div><input class="color-input" name="color" aria-label="Chọn màu" type="color" value="${escapeAttr(c.color)}"></div></div><p class="modal-hint">Bạn có thể dùng emoji để nhận biết danh mục nhanh hơn.</p><div class="form-actions"><button class="primary-button full-button" type="submit">${category?'Lưu danh mục':'Tạo danh mục'}</button></div></form>`);
+  }
+  function downloadFile(name,content,type){
+    const blob=new Blob([content],{type}); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function exportJSON(){
+    const payload={app:'MocChi',version:1,exportedAt:new Date().toISOString(),categories:state.categories,transactions:state.transactions,settings:state.settings};
+    downloadFile(`moc-chi-sao-luu-${dateKey()}.json`,JSON.stringify(payload,null,2),'application/json;charset=utf-8');showToast('Đã xuất bản sao lưu JSON.');
+  }
+  function csvCell(value){const s=String(value??'');return `"${s.replace(/"/g,'""')}"`;}
+  function exportCSV(){
+    const rows=[['id','type','amount','categoryId','categoryName','date','note'],...state.transactions.map(tx=>[tx.id,tx.type,tx.amount,tx.categoryId,categoryFor(tx).name,tx.date,tx.note||''])];
+    const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n');downloadFile(`moc-chi-giao-dich-${dateKey()}.csv`,csv,'text/csv;charset=utf-8');showToast('Đã xuất danh sách giao dịch CSV.');
+  }
+  function parseCSV(text){
+    const rows=[];let row=[],field='',quoted=false;
+    for(let i=0;i<text.length;i++){const ch=text[i];if(quoted){if(ch==='"'&&text[i+1]==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}else if(ch==='"')quoted=true;else if(ch===','){row.push(field);field='';}else if(ch==='\n'){row.push(field.replace(/\r$/,''));rows.push(row);row=[];field='';}else field+=ch;}
+    if(field.length||row.length){row.push(field.replace(/\r$/,''));rows.push(row);}return rows;
+  }
+  function importFile(file){
+    const reader=new FileReader();
+    reader.onload=()=>{
+      try{
+        const content=String(reader.result||'');
+        if(file.name.toLowerCase().endsWith('.csv')){
+          const rows=parseCSV(content.replace(/^\uFEFF/,''));if(rows.length<2)throw new Error('Tệp CSV không có giao dịch.');
+          const headers=rows[0].map(x=>x.trim());const idx=Object.fromEntries(headers.map((h,i)=>[h,i]));
+          if(!['type','amount','date'].every(k=>idx[k]!==undefined))throw new Error('CSV cần có các cột type, amount và date.');
+          const imported=[];
+          rows.slice(1).filter(r=>r.length>1).forEach(r=>{const type=r[idx.type];const amount=Number(String(r[idx.amount]||'').replace(/[^\d.-]/g,''));const date=r[idx.date];if(!['income','expense'].includes(type)||!Number.isFinite(amount)||amount<=0||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return;const categoryName=r[idx.categoryName]||r[idx.category]||'Khác';let cat=state.categories.find(c=>c.type===type&&(c.id===r[idx.categoryId]||c.name===categoryName));if(!cat){cat=state.categories.find(c=>c.type===type&&c.name==='Khác')||state.categories.find(c=>c.type===type);}imported.push({id:makeId(),type,amount,categoryId:cat?.id||'',categoryName,date,note:r[idx.note]||'',createdAt:Date.now()});});
+          if(!imported.length)throw new Error('Không tìm thấy dòng giao dịch hợp lệ.');state.transactions.push(...imported);saveState();render();showToast(`Đã nhập ${imported.length} giao dịch từ CSV.`);
+        }else{
+          const parsed=JSON.parse(content);if(!Array.isArray(parsed.categories)||!Array.isArray(parsed.transactions))throw new Error('Tệp JSON không đúng định dạng Mộc Chi.');
+          const cats=parsed.categories.filter(c=>c&&['income','expense'].includes(c.type)&&c.name).map(c=>({id:String(c.id||makeId()),type:c.type,name:String(c.name).slice(0,28),icon:String(c.icon||'📦'),color:/^#[0-9a-f]{6}$/i.test(c.color)?c.color:'#929A96'}));
+          const txs=parsed.transactions.filter(t=>t&&['income','expense'].includes(t.type)&&Number(t.amount)>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date||'')).map(t=>({id:String(t.id||makeId()),type:t.type,amount:Number(t.amount),categoryId:String(t.categoryId||''),categoryName:String(t.categoryName||cats.find(c=>c.id===t.categoryId)?.name||'Khác'),date:t.date,note:String(t.note||''),createdAt:Number(t.createdAt)||Date.now()}));
+          if(!confirm(`Khôi phục bản sao lưu sẽ thay thế dữ liệu hiện tại bằng ${txs.length} giao dịch và ${cats.length} danh mục. Bạn nên xuất bản sao lưu hiện tại trước. Tiếp tục?`))return;
+          state={version:1,categories:cats.length?cats:defaultCategories.map(x=>({...x})),transactions:txs,settings:{theme:parsed.settings?.theme==='dark'?'dark':'light'}};saveState();render();showToast('Đã khôi phục dữ liệu từ JSON.');
+        }
+      }catch(error){showToast(error.message||'Không thể đọc tệp này.');}
+      $('#importFile').value='';
+    };
+    reader.onerror=()=>showToast('Không đọc được tệp đã chọn.');reader.readAsText(file);
+  }
+
+  document.addEventListener('click',event=>{
+    const nav=event.target.closest('[data-nav]');if(nav){event.preventDefault();navigate(nav.dataset.nav);return;}
+    const action=event.target.closest('[data-action]');if(!action)return;
+    const kind=action.dataset.action;
+    if(kind==='close-modal'){closeModal();return;}
+    if(kind==='backdrop-close'&&event.target===action){closeModal();return;}
+    if(kind==='add-category'){openCategoryModal();return;}
+    if(kind==='edit-category'){const c=state.categories.find(x=>x.id===action.dataset.id);if(c)openCategoryModal(c);return;}
+    if(kind==='delete-category'){
+      const c=state.categories.find(x=>x.id===action.dataset.id);if(!c)return;
+      if(!confirm(`Xóa danh mục “${c.name}”? Các giao dịch cũ vẫn được giữ lại.`))return;
+      state.categories=state.categories.filter(x=>x.id!==c.id);saveState();render();showToast('Đã xóa danh mục.');return;
+    }
+    if(kind==='category-filter'){categoryFilter=action.dataset.type;render();return;}
+    if(kind==='edit-transaction'){const tx=state.transactions.find(x=>x.id===action.dataset.id);if(tx)openTransactionModal(tx);return;}
+    if(kind==='delete-transaction'){const id=action.dataset.id;if(confirm('Bạn có chắc muốn xóa giao dịch này?')){state.transactions=state.transactions.filter(x=>x.id!==id);saveState();closeModal();render();showToast('Đã xóa giao dịch.');}return;}
+    if(kind==='set-tx-type'){const form=$('#transactionForm');const selected=action.dataset.type;$$('.type-switch button',form).forEach(b=>b.classList.toggle('active',b===action));refreshTxCategoryOptions(selected);return;}
+    if(kind==='set-cat-type'){const form=$('#categoryForm');$$('.type-switch button',form).forEach(b=>b.classList.toggle('active',b===action));form.elements.type.value=action.dataset.type;return;}
+    if(kind==='export-json'){exportJSON();return;}
+    if(kind==='export-csv'){exportCSV();return;}
+    if(kind==='import-data'){$('#importFile')?.click();return;}
+  });
+  document.addEventListener('submit',event=>{
+    const form=event.target;if(!form.matches('[data-form]'))return;event.preventDefault();
+    if(form.dataset.form==='transaction'){
+      const fd=new FormData(form),type=String(fd.get('type')),categoryId=String(fd.get('categoryId')||''),cat=state.categories.find(c=>c.id===categoryId);
+      const amount=Number(String(fd.get('amount')||'').replace(/[^\d.-]/g,''));const date=String(fd.get('date')||'');
+      if(!Number.isFinite(amount)||amount<=0){showToast('Vui lòng nhập số tiền lớn hơn 0.');return;}
+      if(!cat){showToast('Hãy chọn hoặc tạo một danh mục phù hợp.');return;}
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){showToast('Vui lòng chọn ngày hợp lệ.');return;}
+      const id=String(fd.get('id')||'');const existing=state.transactions.find(t=>t.id===id);
+      const tx={id:id||makeId(),type,amount,categoryId,categoryName:cat.name,date,note:String(fd.get('note')||'').trim(),createdAt:existing?.createdAt||Date.now()};
+      if(existing)state.transactions=state.transactions.map(t=>t.id===id?tx:t);else state.transactions.push(tx);
+      saveState();closeModal();render();showToast(existing?'Đã cập nhật giao dịch.':'Đã thêm giao dịch mới.');
+    }
+    if(form.dataset.form==='category'){
+      const fd=new FormData(form),id=String(fd.get('id')||''),name=String(fd.get('name')||'').trim(),type=String(fd.get('type'));
+      const color=String(fd.get('color')||'#8D9B83');const icon=String(fd.get('icon')||'📦').trim()||'📦';
+      if(!name){showToast('Hãy nhập tên danh mục.');return;}
+      if(state.categories.some(c=>c.type===type&&c.name.toLocaleLowerCase('vi')===name.toLocaleLowerCase('vi')&&c.id!==id)){showToast('Danh mục này đã tồn tại.');return;}
+      if(id){const old=state.categories.find(c=>c.id===id);state.categories=state.categories.map(c=>c.id===id?{...c,name,type,icon,color}:c);if(old&&old.type!==type){state.transactions.filter(t=>t.categoryId===id).forEach(t=>{t.categoryId=state.categories.find(x=>x.type===t.type&&x.name==='Khác')?.id||'';t.categoryName=old.name;});}}
+      else state.categories.push({id:makeId(),type,name,icon,color});
+      categoryFilter=type;saveState();closeModal();render();showToast(id?'Đã cập nhật danh mục.':'Đã tạo danh mục mới.');
+    }
+  });
+  document.addEventListener('change',event=>{
+    if(event.target.id==='overviewMonth'||event.target.id==='statsMonth'){selectedMonth=event.target.value||monthKey();render();}
+    if(event.target.id==='importFile'&&event.target.files?.[0])importFile(event.target.files[0]);
+    if(event.target.name==='color'&&$('#categoryForm')){$('#categoryForm [name="colorText"]').value=event.target.value;}
+  });
+  document.addEventListener('input',event=>{
+    if(event.target.name==='colorText'&&/^#[0-9a-f]{6}$/i.test(event.target.value))$('#categoryForm [name="color"]').value=event.target.value;
+  });
+  $('#addTransactionBtn').addEventListener('click',()=>openTransactionModal());
+  $('#themeBtn').addEventListener('click',()=>{state.settings.theme=state.settings.theme==='dark'?'light':'dark';saveState();render();});
+  // The privacy control is rendered dynamically, so delegate its click.
+  document.addEventListener('click',event=>{if(event.target.closest('#privacyBtn')){hideBalance=!hideBalance;render();}});
+  $('#installBtn').addEventListener('click',async()=>{
+    if(!deferredInstallPrompt){showToast('Trên iPhone: mở Chia sẻ → Thêm vào MH chính.');return;}
+    deferredInstallPrompt.prompt();await deferredInstallPrompt.userChoice;deferredInstallPrompt=null;$('#installBtn').hidden=true;
+  });
+  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstallPrompt=event;$('#installBtn').hidden=false;});
+  window.addEventListener('appinstalled',()=>{$('#installBtn').hidden=true;showToast('Đã cài đặt Mộc Chi.');});
+  if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  }
+  render();
+})();
