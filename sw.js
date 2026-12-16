@@ -1,10 +1,12 @@
-const CACHE_NAME = 'moc-chi-shell-v4';
+const CACHE_NAME = 'moc-chi-shell-v5';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.webmanifest',
+  './apple-touch-icon.png',
+  './apple-touch-icon-2026-12.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png'
