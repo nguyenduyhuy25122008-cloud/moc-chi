@@ -15,14 +15,24 @@
     return `${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`;
   };
   const defaultCategories = [
-    {id:'e-food',type:'expense',name:'Ăn uống',icon:'🍜',color:'#D9A66B'},
-    {id:'e-transport',type:'expense',name:'Di chuyển',icon:'🛵',color:'#7D9BB5'},
+    {id:'e-food',type:'expense',name:'Ăn uống',icon:'🍽️',color:'#D9A66B'},
+    {id:'e-daily',type:'expense',name:'Chi tiêu hàng ngày',icon:'🧴',color:'#36B875'},
+    {id:'e-clothes',type:'expense',name:'Quần áo',icon:'👕',color:'#5476B5'},
+    {id:'e-beauty',type:'expense',name:'Mỹ phẩm',icon:'💄',color:'#D95E9D'},
+    {id:'e-social',type:'expense',name:'Phí giao lưu',icon:'🥂',color:'#D8C53D'},
+    {id:'e-health',type:'expense',name:'Y tế',icon:'💊',color:'#71A58A'},
+    {id:'e-study',type:'expense',name:'Giáo dục',icon:'📚',color:'#D86A78'},
+    {id:'e-electric',type:'expense',name:'Tiền điện',icon:'🚰',color:'#35BBD0'},
+    {id:'e-transport',type:'expense',name:'Đi lại',icon:'🚆',color:'#A47A55'},
+    {id:'e-phone',type:'expense',name:'Phí liên lạc',icon:'📱',color:'#777777'},
+    {id:'e-rent',type:'expense',name:'Tiền nhà',icon:'🏠',color:'#E6AA36'},
+    {id:'e-hair',type:'expense',name:'Tóc',icon:'⭐',color:'#D986B4'},
+    {id:'e-entertain',type:'expense',name:'Vui chơi',icon:'🎮',color:'#59C9C5'},
+    {id:'e-personal',type:'expense',name:'Đồ dùng cá nhân',icon:'🛒',color:'#36B875'},
+    {id:'e-delivery',type:'expense',name:'Giao hàng',icon:'🚕',color:'#777777'},
     {id:'e-shopping',type:'expense',name:'Mua sắm',icon:'🛍️',color:'#C18BA8'},
     {id:'e-bills',type:'expense',name:'Hóa đơn',icon:'🧾',color:'#8D9B83'},
-    {id:'e-study',type:'expense',name:'Học tập',icon:'📚',color:'#A18BC4'},
-    {id:'e-entertain',type:'expense',name:'Giải trí',icon:'🎮',color:'#D58B75'},
-    {id:'e-health',type:'expense',name:'Sức khỏe',icon:'🌿',color:'#71A58A'},
-    {id:'e-other',type:'expense',name:'Khác',icon:'📦',color:'#929A96'},
+    {id:'e-other',type:'expense',name:'Khác',icon:'🌸',color:'#929A96'},
     {id:'i-salary',type:'income',name:'Lương',icon:'💼',color:'#6F9B79'},
     {id:'i-allowance',type:'income',name:'Tiền phụ cấp',icon:'💵',color:'#83A7A0'},
     {id:'i-gift',type:'income',name:'Quà tặng',icon:'🎁',color:'#C69A70'},
@@ -30,7 +40,14 @@
   ];
   const seed = () => ({version:1,categories:defaultCategories.map(x=>({...x})),transactions:[],settings:{theme:'light'}});
   let state = loadState();
-  let activeView = 'overview';
+  let activeView = 'entry';
+  let entryType = 'expense';
+  let entryCategoryId = '';
+  let entryDate = dateKey();
+  let entryNote = '';
+  let entryAmountExpression = '';
+  let entryCalculatorVisible = false;
+  let lastCalendarTap = {date:'',time:0};
   let selectedMonth = monthKey();
   let calendarMonth = monthKey();
   let selectedCalendarDate = dateKey();
@@ -45,7 +62,9 @@
       if (!raw) return seed();
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.transactions)) return seed();
-      return {version:1,categories:parsed.categories,transactions:parsed.transactions,settings:{theme:parsed.settings?.theme === 'dark' ? 'dark' : 'light'}};
+      const categories=[...parsed.categories];
+      defaultCategories.forEach(base=>{if(!categories.some(c=>c.type===base.type&&c.name.toLocaleLowerCase('vi')===base.name.toLocaleLowerCase('vi')))categories.push({...base});});
+      return {version:1,categories,transactions:parsed.transactions,settings:{theme:parsed.settings?.theme === 'dark' ? 'dark' : 'light'}};
     } catch { return seed(); }
   }
   function saveState(){
@@ -79,6 +98,30 @@
       <div class="transaction-info"><strong>${escapeHTML(tx.note?.trim() || cat.name)}</strong><small>${escapeHTML(cat.name)} · ${prettyDate(tx.date)}</small></div>
       <div class="transaction-amount ${tx.type}">${signedAmount(tx)}</div>
     </div>`;
+  }
+  function renderEntry(){
+    const cats=state.categories.filter(c=>c.type===entryType);
+    if(!cats.some(c=>c.id===entryCategoryId)) entryCategoryId=cats[0]?.id||'';
+    const selected=cats.find(c=>c.id===entryCategoryId);
+    const amountTail=entryAmountExpression.split(/[+\-×÷]/).pop()||'';
+    const amountDisplay=amountTail?Number(amountTail).toLocaleString('vi-VN'):'';
+    const bottomCalcKey=/[+\-×÷]/.test(entryAmountExpression)?'=':'OK';
+    return `<section class="entry-screen">
+      <div class="entry-type-switch"><button type="button" data-action="entry-type" data-type="expense" class="${entryType==='expense'?'active expense':''}">Tiền chi</button><button type="button" data-action="entry-type" data-type="income" class="${entryType==='income'?'active income':''}">Tiền thu</button></div>
+      <div class="entry-field-row"><strong>Ngày</strong><button type="button" class="entry-date" data-action="entry-date">${prettyDate(entryDate)} (${['CN','T2','T3','T4','T5','T6','T7'][new Date(entryDate+'T12:00:00').getDay()]})</button></div>
+      <div class="entry-field-row"><strong>Ghi chú</strong><input id="entryNote" placeholder="Chưa nhập vào" maxlength="90" value="${escapeAttr(entryNote)}"></div>
+      <div class="entry-field-row"><strong>${entryType==='expense'?'Tiền chi':'Tiền thu'}</strong><button class="entry-amount" type="button" data-action="show-entry-calculator">${amountDisplay||'0'}</button><span>đ</span></div>
+      <div class="entry-category-heading"><strong>Danh mục</strong><span>${selected?`Đang chọn: ${escapeHTML(selected.name)}`:'Chọn một danh mục'}</span></div>
+      <div class="entry-category-grid">${cats.map(c=>`<button type="button" class="entry-category ${c.id===entryCategoryId?'selected':''}" data-action="entry-category" data-id="${escapeAttr(c.id)}"><span class="entry-category-icon" style="color:${escapeAttr(c.color)}">${escapeHTML(c.icon)}</span><span>${escapeHTML(c.name)}</span></button>`).join('')}
+        <button type="button" class="entry-category manage-categories" data-action="manage-categories"><span class="manage-arrow">✎</span><span>Sửa/Thêm ›</span></button>
+      </div>
+      <div class="entry-submit-row"><button type="button" class="entry-submit ${entryType}" data-action="save-entry">${entryType==='expense'?'Nhập khoản chi':'Nhập khoản thu'}</button></div>
+      ${entryCalculatorVisible?`<div class="entry-calculator-backdrop" data-action="hide-entry-calculator"></div><section class="entry-calculator" aria-label="Bàn phím nhập tiền"><div class="entry-calculator-toolbar"><span>▦</span><button type="button" data-action="hide-entry-calculator">Hoàn thành</button></div><div class="entry-calculator-grid"><button data-entry-key="7">7</button><button data-entry-key="8">8</button><button data-entry-key="9">9</button><button data-entry-key="÷">÷</button><button class="calc-clear" data-entry-key="AC">AC</button><button data-entry-key="4">4</button><button data-entry-key="5">5</button><button data-entry-key="6">6</button><button data-entry-key="×">×</button><button class="calc-delete" data-entry-key="DEL">Del</button><button data-entry-key="1">1</button><button data-entry-key="2">2</button><button data-entry-key="3">3</button><button data-entry-key="-">−</button><button class="calc-equal" data-entry-key="${bottomCalcKey}">${bottomCalcKey}</button><button data-entry-key="0">0</button><button class="wide" data-entry-key="00">00</button><button data-entry-key="+">+</button></div></section>`:''}
+    </section>`;
+  }
+  function openCategoryManager(){
+    const cats=state.categories.filter(c=>c.type===entryType);
+    openModal('Quản lý danh mục',`<div class="category-manager-switch"><button type="button" data-action="manager-type" data-type="expense" class="${entryType==='expense'?'active':''}">Chi tiêu</button><button type="button" data-action="manager-type" data-type="income" class="${entryType==='income'?'active':''}">Thu nhập</button></div><button class="manager-add" data-action="add-category" type="button">＋ Thêm danh mục</button><div class="manager-category-list">${cats.map(c=>`<div class="manager-category-row"><span class="manager-icon" style="color:${escapeAttr(c.color)}">${escapeHTML(c.icon)}</span><strong>${escapeHTML(c.name)}</strong><button data-action="edit-category" data-id="${escapeAttr(c.id)}" type="button">Sửa ›</button><button class="manager-delete" data-action="delete-category" data-id="${escapeAttr(c.id)}" type="button" aria-label="Xóa">×</button></div>`).join('')}</div>`);
   }
   function renderOverview(){
     const t = totals(selectedMonth), all = totals(null), balance = all.income-all.expense;
@@ -181,7 +224,7 @@
   }
   function render(){
     setTheme();
-    const views={overview:renderOverview,calendar:renderCalendar,statistics:renderStatistics,categories:renderCategories,data:renderData};
+    const views={entry:renderEntry,overview:renderOverview,calendar:renderCalendar,statistics:renderStatistics,data:renderData};
     $('#mainContent').innerHTML=(views[activeView]||renderOverview)();
     $$('.nav-item').forEach(btn=>btn.classList.toggle('active',btn.dataset.nav===activeView));
   }
@@ -224,9 +267,36 @@
     if(!cats.length) select.innerHTML='<option value="">Chưa có danh mục — hãy tạo mới</option>';
     $('#transactionForm [name="type"]').value=type;
   }
+  function pressEntryCalculatorKey(key){
+    if(key==='AC')entryAmountExpression='';
+    else if(key==='DEL')entryAmountExpression=entryAmountExpression.slice(0,-1);
+    else if(key==='OK'||key==='='){
+      const tokens=entryAmountExpression.match(/\d+|[+\-×÷]/g)||[];
+      if(tokens.length&&/^\d+$/.test(tokens[0])){let values=[],ops=[];tokens.forEach((t,i)=>i%2===0?values.push(Number(t)):ops.push(t));for(const op of ['×','÷'])for(let i=0;i<ops.length;){if(ops[i]===op){values[i]=op==='×'?values[i]*values[i+1]:values[i]/values[i+1];values.splice(i+1,1);ops.splice(i,1);}else i++;}let result=values[0];ops.forEach((op,i)=>result=op==='+'?result+values[i+1]:result-values[i+1]);if(Number.isFinite(result)&&result>=0)entryAmountExpression=String(Math.round(result));}
+      if(key==='OK'){entryCalculatorVisible=false;render();return;}
+    }else if(['+','-','×','÷'].includes(key)){if(entryAmountExpression&&!/[+\-×÷]$/.test(entryAmountExpression))entryAmountExpression+=key;}
+    else if(/^\d{1,2}$/.test(key)&&entryAmountExpression.length<18)entryAmountExpression+=key;
+    render();
+  }
+  function saveEntryTransaction(){
+    const amount=Number((entryAmountExpression.match(/\d+$/)||['0'])[0]);
+    const cat=state.categories.find(c=>c.id===entryCategoryId&&c.type===entryType);
+    if(!amount||!Number.isFinite(amount)){showToast('Vui lòng nhập số tiền lớn hơn 0.');return;}
+    if(!cat){showToast('Hãy chọn hoặc tạo danh mục.');return;}
+    const note=entryNote.trim();
+    state.transactions.push({id:makeId(),type:entryType,amount,categoryId:cat.id,categoryName:cat.name,date:entryDate,note,createdAt:Date.now()});
+    saveState();entryAmountExpression='';entryNote='';entryCalculatorVisible=false;entryDate=dateKey();render();showToast(entryType==='expense'?'Đã lưu khoản chi.':'Đã lưu khoản thu.');
+  }
+  function openDayTransactionsModal(date){
+    const txs=state.transactions.filter(t=>t.date===date).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+    if(!txs.length){entryDate=date;entryType='expense';entryCategoryId='';navigate('entry');showToast('Ngày này chưa có giao dịch. Bạn có thể nhập khoản mới.');return;}
+    openModal(`Giao dịch ngày ${prettyDate(date)}`,`<div class="day-edit-list">${txs.map(tx=>{const c=categoryFor(tx);return `<button type="button" class="day-edit-row" data-action="edit-transaction" data-id="${escapeAttr(tx.id)}"><span style="color:${escapeAttr(c.color)}">${escapeHTML(c.icon)}</span><span><strong>${escapeHTML(tx.note||c.name)}</strong><small>${escapeHTML(c.name)}</small></span><b class="${tx.type}">${tx.type==='income'?'+':'−'}${money(tx.amount)}</b></button>`;}).join('')}</div>`);
+  }
   function openCategoryModal(category=null){
-    const c=category||{type:categoryFilter,name:'',icon:'✨',color:'#8D9B83'};
-    openModal(category?'Chỉnh sửa danh mục':'Thêm danh mục',`<form id="categoryForm" data-form="category"><input type="hidden" name="id" value="${escapeAttr(c.id||'')}"><div class="field"><label>LOẠI DANH MỤC</label><div class="type-switch" style="margin:0"><button type="button" data-action="set-cat-type" data-type="expense" class="${c.type==='expense'?'active':''}">Khoản chi</button><button type="button" data-action="set-cat-type" data-type="income" class="${c.type==='income'?'active':''}">Khoản thu</button></div><input type="hidden" name="type" value="${c.type}"></div><div class="field"><label for="catName">TÊN DANH MỤC</label><input id="catName" name="name" maxlength="28" placeholder="Ví dụ: Đi xem phim" value="${escapeAttr(c.name)}" required></div><div class="field"><label>ICON VÀ MÀU SẮC</label><div class="icon-color-row"><div class="emoji-input"><input name="icon" aria-label="Biểu tượng" maxlength="6" value="${escapeAttr(c.icon)}"><input name="colorText" aria-label="Mã màu" value="${escapeAttr(c.color)}" maxlength="7" style="flex:1;text-align:left;font-size:12px"></div><input class="color-input" name="color" aria-label="Chọn màu" type="color" value="${escapeAttr(c.color)}"></div></div><p class="modal-hint">Bạn có thể dùng emoji để nhận biết danh mục nhanh hơn.</p><div class="form-actions"><button class="primary-button full-button" type="submit">${category?'Lưu danh mục':'Tạo danh mục'}</button></div></form>`);
+    const c=category||{type:entryType,name:'',icon:'🛒',color:'#FFE66D'};
+    const icons=['🛒','🚕','✈️','🍔','🍰','🍦','🥣','🍞','🚢','🍩','🎥','☕','⭐','👗','👖','🍷','🍜','🥤','📚','💊','🏠','🎮','📱','🎁','💡','🚲','🐾','🌸','🧴','🧾','💼','💵'];
+    const colors=['#FFE66D','#FFC1AD','#FF898D','#F7B5DC','#F3B6F6','#FF850D','#F20D18','#F84D86','#E34BB8','#D84CF0','#B56B00','#B20D1B','#B23D55','#B50078','#94109C','#FFFF65','#D9FF67','#DDF9B5','#9CF4D7','#55E8E8','#FFD900','#9BEA00','#46D000','#24CBA1','#149EEA','#A8A000','#008D27','#008B8E','#237E9B','#B8C2C4'];
+    openModal(category?'Chỉnh sửa danh mục':'Tạo mới',`<form id="categoryForm" data-form="category" class="category-editor"><input type="hidden" name="id" value="${escapeAttr(c.id||'')}"><div class="field"><label>LOẠI DANH MỤC</label><div class="type-switch" style="margin:0"><button type="button" data-action="set-cat-type" data-type="expense" class="${c.type==='expense'?'active':''}">Chi tiêu</button><button type="button" data-action="set-cat-type" data-type="income" class="${c.type==='income'?'active':''}">Thu nhập</button></div><input type="hidden" name="type" value="${c.type}"></div><div class="field"><label for="catName">TÊN</label><input id="catName" name="name" maxlength="28" placeholder="Vui lòng nhập tên danh mục" value="${escapeAttr(c.name)}" required></div><div class="field"><label>BIỂU TƯỢNG</label><input type="hidden" name="icon" value="${escapeAttr(c.icon)}"><div class="category-icon-picker">${icons.map(icon=>`<button type="button" data-action="pick-category-icon" data-icon="${icon}" class="${icon===c.icon?'selected':''}">${icon}</button>`).join('')}</div></div><div class="field"><label>MÀU SẮC</label><input type="hidden" name="color" value="${escapeAttr(c.color)}"><div class="category-color-picker">${colors.map(color=>`<button type="button" data-action="pick-category-color" data-color="${color}" style="background:${color}" class="${color.toLowerCase()===c.color.toLowerCase()?'selected':''}" aria-label="${color}"></button>`).join('')}</div><div class="custom-color-row"><span>Màu tùy chỉnh</span><input type="color" name="customColor" value="${escapeAttr(c.color)}" aria-label="Chọn màu tùy chỉnh"></div></div><div class="category-preview"><span style="color:${escapeAttr(c.color)}" id="categoryPreviewIcon">${escapeHTML(c.icon)}</span><strong id="categoryPreviewName">${escapeHTML(c.name||'Tên danh mục')}</strong></div><div class="form-actions"><button class="primary-button full-button" type="submit">Lưu</button></div></form>`);
   }
   function downloadFile(name,content,type){
     const blob=new Blob([content],{type}); const url=URL.createObjectURL(blob); const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -332,6 +402,7 @@
   });
 
   document.addEventListener('click',event=>{
+    const entryKey=event.target.closest('[data-entry-key]');if(entryKey){pressEntryCalculatorKey(entryKey.dataset.entryKey);return;}
     const nav=event.target.closest('[data-nav]');if(nav){event.preventDefault();navigate(nav.dataset.nav);return;}
     const action=event.target.closest('[data-action]');if(!action)return;
     const kind=action.dataset.action;
@@ -340,13 +411,23 @@
     if(kind==='backdrop-close'&&event.target===action){closeModal();return;}
     if(kind==='calendar-prev'){changeCalendarMonth(-1);return;}
     if(kind==='calendar-next'){changeCalendarMonth(1);return;}
-    if(kind==='calendar-day'){selectedCalendarDate=action.dataset.date;calendarMonth=selectedCalendarDate.slice(0,7);render();return;}
+    if(kind==='calendar-day'){const tapped=action.dataset.date,nowTap=Date.now();if(lastCalendarTap.date===tapped&&nowTap-lastCalendarTap.time<480){lastCalendarTap={date:'',time:0};openDayTransactionsModal(tapped);return;}lastCalendarTap={date:tapped,time:nowTap};selectedCalendarDate=tapped;calendarMonth=selectedCalendarDate.slice(0,7);render();return;}
+    if(kind==='entry-type'){entryType=action.dataset.type;entryCategoryId='';entryAmountExpression='';entryCalculatorVisible=false;render();return;}
+    if(kind==='entry-category'){entryCategoryId=action.dataset.id;render();return;}
+    if(kind==='manage-categories'){openCategoryManager();return;}
+    if(kind==='manager-type'){entryType=action.dataset.type;openCategoryManager();return;}
+    if(kind==='show-entry-calculator'){entryCalculatorVisible=true;render();return;}
+    if(kind==='hide-entry-calculator'){entryCalculatorVisible=false;render();return;}
+    if(kind==='entry-date'){openModal('Chọn ngày',`<form data-form="entry-date"><div class="field"><label for="entryDatePicker">NGÀY GIAO DỊCH</label><input id="entryDatePicker" type="date" name="date" value="${escapeAttr(entryDate)}" required></div><div class="form-actions"><button class="primary-button full-button" type="submit">Xác nhận</button></div></form>`);return;}
+    if(kind==='save-entry'){saveEntryTransaction();return;}
+    if(kind==='pick-category-icon'){const form=$('#categoryForm');form.elements.icon.value=action.dataset.icon;$$('[data-action="pick-category-icon"]',form).forEach(b=>b.classList.toggle('selected',b===action));$('#categoryPreviewIcon').textContent=action.dataset.icon;return;}
+    if(kind==='pick-category-color'){const form=$('#categoryForm');form.elements.color.value=action.dataset.color;$$('[data-action="pick-category-color"]',form).forEach(b=>b.classList.toggle('selected',b===action));$('#categoryPreviewIcon').style.color=action.dataset.color;return;}
     if(kind==='add-category'){openCategoryModal();return;}
     if(kind==='edit-category'){const c=state.categories.find(x=>x.id===action.dataset.id);if(c)openCategoryModal(c);return;}
     if(kind==='delete-category'){
       const c=state.categories.find(x=>x.id===action.dataset.id);if(!c)return;
       if(!confirm(`Xóa danh mục “${c.name}”? Các giao dịch cũ vẫn được giữ lại.`))return;
-      state.categories=state.categories.filter(x=>x.id!==c.id);saveState();render();showToast('Đã xóa danh mục.');return;
+      state.categories=state.categories.filter(x=>x.id!==c.id);if(entryCategoryId===c.id)entryCategoryId='';saveState();closeModal();render();showToast('Đã xóa danh mục.');return;
     }
     if(kind==='category-filter'){categoryFilter=action.dataset.type;render();return;}
     if(kind==='edit-transaction'){const tx=state.transactions.find(x=>x.id===action.dataset.id);if(tx)openTransactionModal(tx);return;}
@@ -359,6 +440,7 @@
   });
   document.addEventListener('submit',event=>{
     const form=event.target;if(!form.matches('[data-form]'))return;event.preventDefault();
+    if(form.dataset.form==='entry-date'){const fd=new FormData(form);entryDate=String(fd.get('date')||dateKey());closeModal();render();return;}
     if(form.dataset.form==='transaction'){
       const fd=new FormData(form),type=String(fd.get('type')),categoryId=String(fd.get('categoryId')||''),cat=state.categories.find(c=>c.id===categoryId);
       const amount=Number(String(fd.get('amount')||'').replace(/[^\d]/g,''));const date=String(fd.get('date')||'');
@@ -377,7 +459,7 @@
       if(state.categories.some(c=>c.type===type&&c.name.toLocaleLowerCase('vi')===name.toLocaleLowerCase('vi')&&c.id!==id)){showToast('Danh mục này đã tồn tại.');return;}
       if(id){const old=state.categories.find(c=>c.id===id);state.categories=state.categories.map(c=>c.id===id?{...c,name,type,icon,color}:c);if(old&&old.type!==type){state.transactions.filter(t=>t.categoryId===id).forEach(t=>{t.categoryId=state.categories.find(x=>x.type===t.type&&x.name==='Khác')?.id||'';t.categoryName=old.name;});}}
       else state.categories.push({id:makeId(),type,name,icon,color});
-      categoryFilter=type;saveState();closeModal();render();showToast(id?'Đã cập nhật danh mục.':'Đã tạo danh mục mới.');
+      categoryFilter=type;entryType=type;entryCategoryId=id||state.categories.find(x=>x.type===type&&x.name===name)?.id||entryCategoryId;saveState();closeModal();render();showToast(id?'Đã cập nhật danh mục.':'Đã tạo danh mục mới.');
     }
   });
   document.addEventListener('change',event=>{
@@ -386,9 +468,10 @@
     if(event.target.name==='color'&&$('#categoryForm')){$('#categoryForm [name="colorText"]').value=event.target.value;}
   });
   document.addEventListener('input',event=>{
-    if(event.target.name==='colorText'&&/^#[0-9a-f]{6}$/i.test(event.target.value))$('#categoryForm [name="color"]').value=event.target.value;
+    if(event.target.id==='entryNote')entryNote=event.target.value;
+    if(event.target.name==='customColor'&&$('#categoryForm')){$('#categoryForm [name="color"]').value=event.target.value;$('#categoryPreviewIcon').style.color=event.target.value;}
+    if(event.target.name==='name'&&$('#categoryPreviewName'))$('#categoryPreviewName').textContent=event.target.value||'Tên danh mục';
   });
-  $('#addTransactionBtn').addEventListener('click',()=>openTransactionModal());
   $('#themeBtn').addEventListener('click',()=>{state.settings.theme=state.settings.theme==='dark'?'light':'dark';saveState();render();});
   // The privacy control is rendered dynamically, so delegate its click.
   document.addEventListener('click',event=>{if(event.target.closest('#privacyBtn')){hideBalance=!hideBalance;render();}});

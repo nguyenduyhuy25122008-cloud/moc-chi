@@ -113,3 +113,41 @@ body.modal-open{overflow:hidden;}
 .calculator-pad .calc-clear,.calculator-pad .calc-delete{color:var(--red)}
 .calculator-pad .calc-ok{background:var(--green-2);color:white;grid-column:span 2}
 .amount-input{font-variant-numeric:tabular-nums}
+
+
+/* Mộc Chi 1.6 — màn hình nhập liệu theo bố cục tham chiếu */
+.entry-screen{margin:0 -18px;padding:0 0 18px;background:var(--surface);min-height:calc(100svh - 190px)}
+.entry-type-switch{display:grid;grid-template-columns:1fr 1fr;max-width:340px;margin:0 auto 10px;padding:4px;background:var(--surface-2);border-radius:14px;gap:4px}
+.entry-type-switch button{border:0;background:transparent;border-radius:11px;padding:10px;font-size:16px;font-weight:650;color:var(--text)}
+.entry-type-switch button.active.expense{background:#f20c4c;color:white}.entry-type-switch button.active.income{background:var(--green);color:white}
+.entry-field-row{min-height:62px;border-top:1px solid var(--line);display:grid;grid-template-columns:112px minmax(0,1fr) 30px;align-items:center;gap:10px;padding:8px 18px}
+.entry-field-row strong{font-size:15px;color:var(--text)}
+.entry-date,.entry-amount{border:0;border-radius:7px;background:#fff0e9;color:#555;padding:9px 10px;text-align:center;font-size:16px;font-weight:650;min-width:0}
+.entry-amount{text-align:left;font-size:25px;font-weight:750;letter-spacing:-.5px;color:#4e4e4e;min-height:49px}
+.entry-field-row input{border:0;outline:0;min-width:0;width:100%;font-size:16px;background:transparent;color:var(--text)}
+.entry-field-row input::placeholder{color:#c6c8c7}
+.entry-field-row>span{font-size:16px;text-decoration:underline;color:var(--muted)}
+.entry-category-heading{padding:22px 18px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.entry-category-heading strong{font-size:16px}.entry-category-heading span{font-size:11px;color:var(--muted)}
+.entry-category-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;padding:0 18px 18px}
+.entry-category{min-width:0;min-height:88px;border:1px solid var(--line);border-radius:10px;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:8px 5px;color:var(--text)}
+.entry-category.selected{border:2px solid #aab1ad;background:var(--surface-2)}
+.entry-category-icon{font-size:29px;line-height:1.2}.entry-category>span:last-child{font-size:13px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.manage-categories{color:var(--muted);font-weight:650}.manage-arrow{font-size:26px;line-height:1;color:var(--green)}
+.entry-submit-row{padding:6px 18px 15px}.entry-submit{width:100%;border:0;border-radius:999px;padding:14px 18px;color:#fff;font-size:17px;font-weight:750;background:#f20c4c}.entry-submit.income{background:var(--green)}
+.entry-calculator-backdrop{position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.12)}
+.entry-calculator{position:fixed;z-index:36;left:0;right:0;bottom:0;padding:0 9px calc(14px + env(safe-area-inset-bottom));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -8px 28px rgba(0,0,0,.08)}
+.entry-calculator-toolbar{height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 28px;color:#e34262;font-size:20px}.entry-calculator-toolbar button{border:0;background:transparent;color:#e34262;font-size:16px}
+.entry-calculator-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(4,68px);gap:7px}
+.entry-calculator-grid button{border:0;border-radius:12px;background:#e9e9e9;color:#555;font-size:25px;font-weight:650;box-shadow:0 1px 1px rgba(0,0,0,.35)}
+.entry-calculator-grid .calc-clear{grid-column:5;grid-row:1}.entry-calculator-grid .calc-delete{grid-column:5;grid-row:2;color:#e34c2c}.entry-calculator-grid .calc-equal{grid-column:5;grid-row:3 / span 2;color:#139dcc}.entry-calculator-grid .wide{grid-column:2 / span 2}.entry-calculator-grid .calc-ok{grid-column:5;grid-row:3 / span 2;color:#139dcc;display:none}
+.entry-calculator-grid button:active{background:#d5d5d5}
+.category-manager-switch{display:grid;grid-template-columns:1fr 1fr;background:var(--surface-2);padding:4px;border-radius:12px;margin-bottom:12px}.category-manager-switch button{border:0;background:transparent;padding:9px;border-radius:9px}.category-manager-switch button.active{background:var(--surface);font-weight:700;color:var(--green-2)}
+.manager-add{width:100%;border:0;border-radius:12px;padding:14px;text-align:left;background:var(--surface-2);color:var(--text);font-weight:650;margin-bottom:12px}.manager-category-list{display:grid;gap:0}.manager-category-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto 28px;align-items:center;gap:8px;padding:12px 4px;border-bottom:1px solid var(--line)}.manager-icon{font-size:23px;text-align:center}.manager-category-row strong{font-weight:550}.manager-category-row button{border:0;background:transparent;color:var(--green-2);padding:5px}.manager-category-row .manager-delete{color:var(--red);font-size:19px}
+.category-icon-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.category-icon-picker button{height:57px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:27px}.category-icon-picker button.selected{border:2px solid var(--green-2);background:var(--green-soft)}
+.category-color-picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}.category-color-picker button{height:46px;border:2px solid var(--line);border-radius:8px}.category-color-picker button.selected{outline:2px solid var(--text);outline-offset:1px}.custom-color-row{display:flex;align-items:center;justify-content:space-between;margin-top:10px;color:var(--muted);font-size:13px}.custom-color-row input{width:55px;height:35px;border:0;background:transparent}
+.category-preview{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;margin-top:10px}.category-preview span{font-size:30px}.category-preview strong{font-weight:650}
+.day-edit-list{display:grid;gap:0}.day-edit-row{width:100%;display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;padding:13px 3px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text)}.day-edit-row>span:first-child{font-size:24px}.day-edit-row span:nth-child(2){display:grid;gap:3px}.day-edit-row small{color:var(--muted)}.day-edit-row b{font-size:13px}.day-edit-row b.income{color:var(--green-2)}.day-edit-row b.expense{color:var(--red)}
+.calendar-day-amounts small{font-size:11px;line-height:1.3;font-weight:750}.calendar-day-amounts{min-height:27px}.calendar-day{gap:3px;min-height:72px}
+@media(max-width:680px){.entry-screen{margin-left:-18px;margin-right:-18px}.entry-field-row{grid-template-columns:105px minmax(0,1fr) 22px;padding-left:16px;padding-right:16px}.entry-category-grid{padding-left:14px;padding-right:14px;gap:8px}.entry-category{min-height:82px}.entry-category>span:last-child{font-size:12px}.entry-calculator-grid{grid-template-rows:repeat(4,68px)}.calendar-day-amounts small{font-size:10px}.calendar-day{min-height:72px}}
+@media(max-width:380px){.entry-field-row{grid-template-columns:88px minmax(0,1fr) 18px;gap:7px}.entry-field-row strong{font-size:14px}.entry-amount{font-size:22px}.entry-category>span:last-child{font-size:11px}.calendar-day-amounts small{font-size:9px}}
