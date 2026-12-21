@@ -6,6 +6,7 @@
 
   const monthKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
   const dateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const offsetDateKey = days => { const d = new Date(); d.setDate(d.getDate() + days); return dateKey(d); };
   const makeId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const money = value => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(Number(value) || 0);
   const number = value => new Intl.NumberFormat('vi-VN').format(Number(value) || 0);
@@ -13,6 +14,10 @@
     if (!value) return '';
     const [y, m, d] = value.split('-').map(Number);
     return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  };
+  const fullWeekdayLabel = value => {
+    const names = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+    return `${names[new Date(value + 'T12:00:00').getDay()]}, ${prettyDate(value)}`;
   };
 
   const defaultCategories = [
@@ -82,11 +87,8 @@
   }
 
   function saveState() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      showToast('Không thể lưu dữ liệu. Bộ nhớ trình duyệt có thể đã đầy.');
-    }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    catch { showToast('Không thể lưu dữ liệu. Bộ nhớ trình duyệt có thể đã đầy.'); }
   }
 
   function showToast(message) {
@@ -117,17 +119,14 @@
     };
   }
 
-  function signedAmount(tx) {
-    return `${tx.type === 'income' ? '+' : '−'}${money(tx.amount)}`;
-  }
+  function signedAmount(tx) { return `${tx.type === 'income' ? '+' : '−'}${money(tx.amount)}`; }
 
   function evaluateExpression(expr) {
     const tokens = String(expr || '').match(/\d+|[+\-×÷]/g) || [];
     if (!tokens.length || !/^\d+$/.test(tokens[0])) return null;
     if (/[+\-×÷]$/.test(tokens[tokens.length - 1])) tokens.pop();
     if (!tokens.length) return null;
-    const values = [];
-    const ops = [];
+    const values = [], ops = [];
     tokens.forEach((t, i) => (i % 2 === 0 ? values.push(Number(t)) : ops.push(t)));
     for (const op of ['×', '÷']) {
       for (let i = 0; i < ops.length;) {
@@ -135,15 +134,11 @@
           values[i] = op === '×' ? values[i] * values[i + 1] : values[i] / values[i + 1];
           values.splice(i + 1, 1);
           ops.splice(i, 1);
-        } else {
-          i++;
-        }
+        } else i++;
       }
     }
     let result = values[0];
-    ops.forEach((op, i) => {
-      result = op === '+' ? result + values[i + 1] : result - values[i + 1];
-    });
+    ops.forEach((op, i) => { result = op === '+' ? result + values[i + 1] : result - values[i + 1]; });
     return Number.isFinite(result) && result >= 0 ? Math.round(result) : null;
   }
 
@@ -174,34 +169,36 @@
     const exprPreview = hasOp ? formatExpressionPreview(entryAmountExpression) : '';
     const bottomCalcKey = hasOp ? '=' : 'OK';
     const dayLabel = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(entryDate + 'T12:00:00').getDay()];
+    const todayStr = dateKey();
+    const yesterdayStr = offsetDateKey(-1);
 
     return `<section class="entry-screen">
-      <div class="entry-type-switch">
-        <button type="button" data-action="entry-type" data-type="expense" class="${entryType === 'expense' ? 'active expense' : ''}">Tiền chi</button>
-        <button type="button" data-action="entry-type" data-type="income" class="${entryType === 'income' ? 'active income' : ''}">Tiền thu</button>
+      <div class="entry-header-row">
+        <h1>${entryType === 'expense' ? 'Nhập khoản chi tiêu' : 'Nhập khoản thu nhập'}</h1>
+        <div class="entry-type-switch">
+          <button type="button" data-action="entry-type" data-type="expense" class="${entryType === 'expense' ? 'active expense' : ''}">Tiền chi</button>
+          <button type="button" data-action="entry-type" data-type="income" class="${entryType === 'income' ? 'active income' : ''}">Tiền thu</button>
+        </div>
       </div>
 
-      <div class="entry-hero-card">
-        <button class="entry-amount-box ${entryType} ${entryCalculatorVisible ? 'active' : ''}" type="button" data-action="show-entry-calculator" aria-label="Nhập số tiền">
-          <div class="entry-amount-meta">
-            <small>${entryType === 'expense' ? 'Số tiền chi' : 'Số tiền thu'}</small>
-            <span class="entry-expr-preview">${escapeHTML(exprPreview || 'Chạm để mở máy tính')}</span>
-          </div>
-          <div class="entry-amount-value">
-            <strong>${amountDisplay || '0'}</strong><span>đ</span>
-          </div>
-        </button>
+      <button class="entry-amount-card ${entryType} ${entryCalculatorVisible ? 'active' : ''}" type="button" data-action="show-entry-calculator" aria-label="Nhập số tiền">
+        <span class="amount-label">${exprPreview ? escapeHTML(exprPreview) : 'Số tiền'}</span>
+        <div class="amount-display"><strong>${amountDisplay || '0'}</strong><span>đ</span></div>
+        <span class="amount-hint">🧮 Chạm để mở máy tính</span>
+      </button>
 
-        <div class="entry-meta-rows">
-          <div class="entry-pill-field">
-            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
-            <button type="button" class="entry-date" data-action="entry-date">${prettyDate(entryDate)} (${dayLabel})</button>
-          </div>
-          <div class="entry-pill-field">
-            <svg viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/></svg>
-            <input id="entryNote" placeholder="Thêm ghi chú..." maxlength="90" value="${escapeAttr(entryNote)}">
-          </div>
-        </div>
+      <div class="entry-date-chips">
+        <button type="button" class="date-chip-btn" data-action="entry-date">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+          <span>${prettyDate(entryDate)} (${dayLabel})</span>
+        </button>
+        <button type="button" class="quick-day-chip ${entryDate === todayStr ? 'active' : ''}" data-action="set-quick-date" data-date="${todayStr}">Hôm nay</button>
+        <button type="button" class="quick-day-chip ${entryDate === yesterdayStr ? 'active' : ''}" data-action="set-quick-date" data-date="${yesterdayStr}">Hôm qua</button>
+      </div>
+
+      <div class="entry-note-bar">
+        <svg viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/></svg>
+        <input id="entryNote" placeholder="Cà phê sáng, ăn trưa..." maxlength="90" value="${escapeAttr(entryNote)}">
       </div>
 
       <div class="entry-category-section">
@@ -210,12 +207,12 @@
           <span class="selected-chip">${selected ? `${escapeHTML(selected.icon)} ${escapeHTML(selected.name)}` : 'Chọn một danh mục'}</span>
         </div>
         <div class="entry-category-grid">
-          ${cats.map(c => `<button type="button" class="entry-category ${entryType} ${c.id === entryCategoryId ? 'selected' : ''}" data-action="entry-category" data-id="${escapeAttr(c.id)}">
-            <span class="entry-category-icon" style="--cat-bg:${hexToRgba(c.color, 0.16)}">${escapeHTML(c.icon)}</span>
+          ${cats.map(c => `<button type="button" class="entry-category ${entryType} ${c.id === entryCategoryId ? 'selected' : ''}" style="--cat-bg:${hexToRgba(c.color, 0.13)};--cat-border:${hexToRgba(c.color, 0.24)}" data-action="entry-category" data-id="${escapeAttr(c.id)}">
+            <span class="entry-category-icon">${escapeHTML(c.icon)}</span>
             <span class="cat-label">${escapeHTML(c.name)}</span>
           </button>`).join('')}
           <button type="button" class="entry-category manage-categories" data-action="manage-categories">
-            <span class="manage-arrow">✎</span>
+            <span class="manage-arrow">＋</span>
             <span class="cat-label">Sửa/Thêm</span>
           </button>
         </div>
@@ -234,6 +231,13 @@
               <strong>${amountDisplay || '0'} đ</strong>
             </div>
             <button type="button" data-action="hide-entry-calculator">Xong</button>
+          </div>
+          <div class="quick-amount-strip" aria-label="Chọn nhanh số tiền">
+            <button type="button" data-quick-amount="20000">20k</button>
+            <button type="button" data-quick-amount="50000">50k</button>
+            <button type="button" data-quick-amount="100000">100k</button>
+            <button type="button" data-quick-amount="200000">200k</button>
+            <button type="button" data-quick-amount="500000">500k</button>
           </div>
           <div class="entry-calculator-grid">
             <button data-entry-key="7">7</button>
@@ -293,44 +297,48 @@
           <h1>Tổng quan tài chính</h1>
         </div>
         <label class="month-control" title="Chọn tháng">
-          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
           <input type="month" id="overviewMonth" value="${selectedMonth}" aria-label="Chọn tháng">
         </label>
       </div>
-      <section class="overview-grid" aria-label="Tình hình tài chính">
-        <div class="balance-card">
-          <div class="balance-top">
-            <span class="balance-label">Số dư hiện tại · Tất cả giao dịch</span>
-            <button class="privacy-btn" id="privacyBtn" type="button" aria-label="Ẩn hoặc hiện số dư">
-              ${hideBalance
-                ? '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.4 0 10 8 10 8a17.6 17.6 0 0 1-3.2 4.3M6.2 6.2C3.6 8 2 12 2 12s3.6 8 10 8a10 10 0 0 0 4.1-.9"/></svg>'
-                : '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'}
-            </button>
+      <div class="balance-card">
+        <svg class="balance-watermark" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+          <path d="M60 112V48" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+          <path d="M60 72C60 46 40 30 16 28C17 54 35 70 60 72Z" fill="currentColor"/>
+          <path d="M60 62C60 34 81 18 106 16C105 44 86 60 60 62Z" fill="currentColor"/>
+        </svg>
+        <div class="balance-top">
+          <span class="balance-label">🌿 Số dư hiện tại</span>
+          <button class="privacy-btn" id="privacyBtn" type="button" aria-label="Ẩn hoặc hiện số dư">
+            ${hideBalance
+              ? '<svg viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 4.2A10.7 10.7 0 0 1 12 4c6.4 0 10 8 10 8a17.6 17.6 0 0 1-3.2 4.3M6.2 6.2C3.6 8 2 12 2 12s3.6 8 10 8a10 10 0 0 0 4.1-.9"/></svg>'
+              : '<svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>'}
+          </button>
+        </div>
+        <div class="balance-number">${hideBalance ? '••••••••' : money(balance)}</div>
+        <div class="balance-divider"></div>
+        <div class="balance-foot">
+          <div>
+            <span>↑ Thu tháng này</span>
+            <strong class="income-text">${hideBalance ? '••••••' : `+${money(t.income)}`}</strong>
           </div>
-          <div class="balance-number">${hideBalance ? '••••••••' : money(balance)}</div>
-          <div class="balance-divider"></div>
-          <div class="balance-foot">
-            <div>
-              <span>Thu tháng này</span>
-              <strong class="income-text">${hideBalance ? '••••••' : money(t.income)}</strong>
-            </div>
-            <div>
-              <span>Chi tháng này</span>
-              <strong class="expense-text">${hideBalance ? '••••••' : money(t.expense)}</strong>
-            </div>
+          <div>
+            <span>↓ Chi tháng này</span>
+            <strong class="expense-text">${hideBalance ? '••••••' : `−${money(t.expense)}`}</strong>
           </div>
         </div>
-        <div class="stat-pair">
-          <div class="mini-stat">
-            <div class="mini-icon income"><svg viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></div>
-            <div><small>Tổng thu tháng</small><strong>${hideBalance ? '••••••' : money(t.income)}</strong></div>
-          </div>
-          <div class="mini-stat">
-            <div class="mini-icon expense"><svg viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></svg></div>
-            <div><small>Tổng chi tháng</small><strong>${hideBalance ? '••••••' : money(t.expense)}</strong></div>
-          </div>
+      </div>
+
+      <div class="stat-pair">
+        <div class="mini-stat">
+          <div class="mini-icon income"><svg viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z"/><path d="M16 12h.01"/></svg></div>
+          <div><small>Tổng thu tháng</small><strong class="income">${hideBalance ? '••••••' : `+${money(t.income)}`}</strong></div>
         </div>
-      </section>
+        <div class="mini-stat">
+          <div class="mini-icon expense"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></svg></div>
+          <div><small>Tổng chi tháng</small><strong class="expense">${hideBalance ? '••••••' : `−${money(t.expense)}`}</strong></div>
+        </div>
+      </div>
+
       <div class="section-head">
         <h2>Giao dịch gần đây</h2>
         <button class="text-button" data-nav="statistics" type="button">Xem thống kê →</button>
@@ -350,11 +358,11 @@
     let offset = 0;
     const circles = items.map(item => {
       const length = total ? (item.amount / total) * circ : 0;
-      const circle = `<circle cx="110" cy="110" r="${radius}" fill="none" stroke="${escapeAttr(item.color)}" stroke-width="20" stroke-dasharray="${length} ${circ - length}" stroke-dashoffset="${-offset}" stroke-linecap="butt"/>`;
+      const circle = `<circle cx="110" cy="110" r="${radius}" fill="none" stroke="${escapeAttr(item.color)}" stroke-width="24" stroke-dasharray="${length} ${circ - length}" stroke-dashoffset="${-offset}" stroke-linecap="butt"/>`;
       offset += length;
       return circle;
     }).join('');
-    return `<svg class="donut-svg" viewBox="0 0 220 220" role="img" aria-label="Biểu đồ tỷ trọng chi tiêu theo danh mục"><circle cx="110" cy="110" r="${radius}" fill="none" stroke="var(--surface-2)" stroke-width="20"/>${circles || ''}</svg>`;
+    return `<svg class="donut-svg" viewBox="0 0 220 220" role="img" aria-label="Biểu đồ tỷ trọng chi tiêu theo danh mục"><circle cx="110" cy="110" r="${radius}" fill="none" stroke="var(--surface-2)" stroke-width="24"/>${circles || ''}</svg>`;
   }
 
   function renderStatistics() {
@@ -369,12 +377,20 @@
         grouped[key].amount += Number(tx.amount);
       });
     const items = Object.values(grouped).sort((a, b) => b.amount - a.amount);
-    const legend = items.map(item => `<div class="legend-row">
-      <span class="legend-dot" style="background:${escapeAttr(item.color)}"></span>
-      <span class="legend-name">${escapeHTML(item.icon)} ${escapeHTML(item.name)}</span>
-      <strong class="legend-value">${money(item.amount)}</strong>
-      <span class="legend-percent">${t.expense ? Math.round((item.amount / t.expense) * 100) : 0}%</span>
-    </div>`).join('');
+    const legend = items.map(item => {
+      const pct = t.expense ? Math.round((item.amount / t.expense) * 100) : 0;
+      return `<div class="legend-row">
+        <span class="legend-dot" style="background:${escapeAttr(item.color)}"></span>
+        <span class="legend-icon-well" style="background:${hexToRgba(item.color, 0.16)}">${escapeHTML(item.icon)}</span>
+        <span class="legend-name">${escapeHTML(item.name)}</span>
+        <strong class="legend-value">${money(item.amount)}</strong>
+        <div class="legend-bar-col">
+          <span class="legend-percent">${pct}%</span>
+          <span class="legend-track"><span class="legend-fill" style="width:${pct}%;background:${escapeAttr(item.color)};display:block"></span></span>
+        </div>
+      </div>`;
+    }).join('');
+
     const diff = t.income - t.expense;
     const txCount = state.transactions.filter(x => x.date?.startsWith(selectedMonth)).length;
 
@@ -384,43 +400,42 @@
           <h1>Thống kê chi tiêu</h1>
         </div>
         <label class="month-control">
-          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
           <input type="month" id="statsMonth" value="${selectedMonth}" aria-label="Lọc thống kê theo tháng">
         </label>
       </div>
-      <div class="stats-grid">
-        <section class="panel">
-          <h2 class="panel-title">Chi tiêu theo danh mục</h2>
-          <p class="panel-subtitle">Tỷ trọng từng nhóm trong tháng đã chọn</p>
-          <div class="chart-wrap">
-            ${renderDonut(items, t.expense)}
-            <div class="donut-center">
-              <small>Tổng chi</small>
-              <strong>${money(t.expense)}</strong>
-            </div>
-          </div>
-          ${items.length ? `<div class="legend-list">${legend}</div>` : `<div class="empty-state"><strong>Chưa có dữ liệu</strong><p>Giao dịch chi trong tháng sẽ xuất hiện ở đây.</p></div>`}
-        </section>
 
-        <section class="panel">
-          <h2 class="panel-title">Tổng kết tháng</h2>
-          <p class="panel-subtitle">Tổng hợp thu chi tháng ${selectedMonth.split('-').reverse().join('/')}</p>
-          <div class="stats-summary">
-            <div class="summary-tile"><small>Tổng thu</small><strong style="color:var(--income)">${money(t.income)}</strong></div>
-            <div class="summary-tile"><small>Tổng chi</small><strong style="color:var(--expense)">${money(t.expense)}</strong></div>
-            <div class="summary-tile"><small>Chênh lệch</small><strong style="color:${diff >= 0 ? 'var(--income)' : 'var(--expense)'}">${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}</strong></div>
-            <div class="summary-tile"><small>Số giao dịch</small><strong>${txCount}</strong></div>
+      <section class="stats-main-card">
+        <div class="stats-card-head">
+          <h2>Tổng quan chi tiêu</h2>
+          <span>Tháng ${selectedMonth.split('-').reverse().join('/')}</span>
+        </div>
+        <div class="chart-wrap">
+          ${renderDonut(items, t.expense)}
+          <div class="donut-center">
+            <small>Tổng chi</small>
+            <strong>${money(t.expense)}</strong>
           </div>
-          <div class="section-head" style="margin-top:6px"><h2>Khoản chi nổi bật</h2></div>
-          ${items.slice(0, 5).length ? items.slice(0, 5).map(item => `<div class="transaction-row" style="cursor:default">
-            <div class="category-icon" style="background:${hexToRgba(item.color, 0.16)}">${escapeHTML(item.icon)}</div>
-            <div class="transaction-info">
-              <strong>${escapeHTML(item.name)}</strong>
-              <small>${t.expense ? Math.round((item.amount / t.expense) * 100) : 0}% tổng chi</small>
-            </div>
-            <div class="transaction-amount expense">${money(item.amount)}</div>
-          </div>`).join('') : `<div class="empty-state"><p>Chưa có khoản chi nào.</p></div>`}
-        </section>
+        </div>
+        ${items.length ? `<div class="legend-list">${legend}</div>` : `<div class="empty-state"><strong>Chưa có dữ liệu</strong><p>Giao dịch chi trong tháng sẽ xuất hiện ở đây.</p></div>`}
+      </section>
+
+      <div class="stats-kpi-grid">
+        <div class="kpi-tile income">
+          <small>Tổng thu ↑</small>
+          <strong>${money(t.income)}</strong>
+        </div>
+        <div class="kpi-tile expense">
+          <small>Tổng chi ↓</small>
+          <strong>${money(t.expense)}</strong>
+        </div>
+        <div class="kpi-tile net">
+          <small>Chênh lệch</small>
+          <strong style="color:${diff >= 0 ? 'var(--income)' : 'var(--expense)'}">${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}</strong>
+        </div>
+        <div class="kpi-tile count">
+          <small>Số giao dịch</small>
+          <strong>${txCount} giao dịch</strong>
+        </div>
       </div>`;
   }
 
@@ -449,7 +464,7 @@
   function renderCalendar() {
     const [year, month] = calendarMonth.split('-').map(Number);
     const first = new Date(year, month - 1, 1);
-    const offset = (first.getDay() + 6) % 7; // Monday-first
+    const offset = (first.getDay() + 6) % 7;
     const daysInMonth = new Date(year, month, 0).getDate();
     const cellCount = Math.ceil((offset + daysInMonth) / 7) * 7;
     const gridStart = new Date(year, month - 1, 1 - offset);
@@ -467,13 +482,14 @@
       const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
       const key = dateKey(date);
       const day = byDate.get(key) || { income: 0, expense: 0, transactions: [] };
+      const isOutside = key.slice(0, 7) !== calendarMonth;
       const classes = ['calendar-day'];
-      if (key.slice(0, 7) !== calendarMonth) classes.push('outside-month');
+      if (isOutside) classes.push('outside-month');
       if (key === selectedCalendarDate) classes.push('selected');
       if (key === dateKey()) classes.push('today');
       const amounts = (day.income || day.expense)
         ? `<span class="calendar-day-amounts">${day.income ? `<small class="income">+${compactMoney(day.income)}</small>` : ''}${day.expense ? `<small class="expense">−${compactMoney(day.expense)}</small>` : ''}</span>`
-        : '<span class="calendar-day-amounts empty"></span>';
+        : (!isOutside ? '<span class="calendar-day-amounts"><small class="empty-dash">–</small></span>' : '<span class="calendar-day-amounts"></span>');
       return `<button class="${classes.join(' ')}" data-action="calendar-day" data-date="${key}" type="button" aria-label="${prettyDate(key)}, thu ${money(day.income)}, chi ${money(day.expense)}"><span class="day-number">${date.getDate()}</span>${amounts}</button>`;
     }).join('');
 
@@ -483,40 +499,47 @@
     const dayNet = selected.income - selected.expense;
     const monthNet = monthly.income - monthly.expense;
 
-    return `<div class="page-heading calendar-page-heading">
+    return `<div class="page-heading">
         <div>
-          <div class="eyebrow">Theo dõi dòng tiền mỗi ngày</div>
           <h1>Lịch thu chi</h1>
+          <div class="eyebrow">Theo dõi dòng tiền mỗi ngày</div>
         </div>
       </div>
+
+      <div class="calendar-toolbar">
+        <button class="calendar-month-arrow" data-action="calendar-prev" type="button" aria-label="Tháng trước">‹</button>
+        <strong>
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+          ${monthName(calendarMonth)}
+        </strong>
+        <button class="calendar-month-arrow" data-action="calendar-next" type="button" aria-label="Tháng sau">›</button>
+      </div>
+
       <section class="calendar-panel" aria-label="Lịch giao dịch theo tháng">
-        <div class="calendar-toolbar">
-          <button class="calendar-month-arrow" data-action="calendar-prev" type="button" aria-label="Tháng trước">‹</button>
-          <strong>${monthName(calendarMonth)}</strong>
-          <button class="calendar-month-arrow" data-action="calendar-next" type="button" aria-label="Tháng sau">›</button>
-        </div>
         <div class="calendar-weekdays"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
         <div class="calendar-grid">${cells}</div>
-        <div class="calendar-legend">
-          <span><i class="income-dot"></i> Thu</span>
-          <span><i class="expense-dot"></i> Chi</span>
-          <span class="calendar-hint">Chạm 2 lần để sửa nhanh</span>
-        </div>
       </section>
+
       <section class="calendar-summary" aria-label="Tổng kết tháng">
-        <div><small>Thu nhập</small><strong class="income">${money(monthly.income)}</strong></div>
-        <div><small>Chi tiêu</small><strong class="expense">${money(monthly.expense)}</strong></div>
+        <div><small>Thu nhập</small><strong class="income">+${money(monthly.income)}</strong></div>
+        <div><small>Chi tiêu</small><strong class="expense">−${money(monthly.expense)}</strong></div>
         <div><small>Chênh lệch</small><strong class="${monthNet >= 0 ? 'income' : 'expense'}">${monthNet >= 0 ? '+' : '−'}${money(Math.abs(monthNet))}</strong></div>
       </section>
-      <div class="section-head calendar-day-heading">
-        <h2>${prettyDate(selectedCalendarDate)}</h2>
+
+      <div class="section-head">
+        <span class="calendar-day-title">
+          <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+          ${fullWeekdayLabel(selectedCalendarDate)}
+          <span class="brass-dot"></span>
+        </span>
         <span class="calendar-day-net ${dayNet >= 0 ? 'income' : 'expense'}">${dayNet >= 0 ? '+' : '−'}${money(Math.abs(dayNet))}</span>
       </div>
+
       <section class="transaction-list calendar-transactions">
         ${selectedTransactions.length ? selectedTransactions.map(transactionRow).join('') : `<div class="empty-state">
           <div class="empty-emoji">🌱</div>
           <strong>Chưa có giao dịch trong ngày này</strong>
-          <p>Chọn ngày khác hoặc chạm 2 lần để thêm giao dịch mới.</p>
+          <p>Chạm 2 lần vào ngày trên lịch để thêm giao dịch nhanh.</p>
         </div>`}
       </section>`;
   }
@@ -569,12 +592,8 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function escapeHTML(value) {
-    return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  }
-  function escapeAttr(value) {
-    return escapeHTML(value).replace(/`/g, '&#96;');
-  }
+  function escapeHTML(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])); }
+  function escapeAttr(value) { return escapeHTML(value).replace(/`/g, '&#96;'); }
   function hexToRgba(hex, alpha) {
     const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
     if (!m) return `rgba(130,145,130,${alpha})`;
@@ -586,16 +605,10 @@
     document.body.classList.add('modal-open');
     syncVisualViewport();
   }
-  function closeModal() {
-    $('#modalRoot').innerHTML = '';
-    document.body.classList.remove('modal-open');
-  }
+  function closeModal() { $('#modalRoot').innerHTML = ''; document.body.classList.remove('modal-open'); }
 
   let calculatorExpression = '';
-  function formatInputMoney(value) {
-    const digits = String(value || '').replace(/\D/g, '');
-    return digits ? Number(digits).toLocaleString('vi-VN') : '';
-  }
+  function formatInputMoney(value) { const digits = String(value || '').replace(/\D/g, ''); return digits ? Number(digits).toLocaleString('vi-VN') : ''; }
   function updateCalculatorDisplay() {
     const input = $('#txAmount');
     if (!input) return;
@@ -604,20 +617,15 @@
     input.dataset.expression = calculatorExpression;
   }
   function pressCalculatorKey(key) {
-    const input = $('#txAmount');
-    if (!input) return;
-    if (key === 'AC') {
-      calculatorExpression = '';
-    } else if (key === 'DEL') {
-      calculatorExpression = calculatorExpression.slice(0, -1);
-    } else if (key === 'OK' || key === '=') {
+    if (!$('#txAmount')) return;
+    if (key === 'AC') calculatorExpression = '';
+    else if (key === 'DEL') calculatorExpression = calculatorExpression.slice(0, -1);
+    else if (key === 'OK' || key === '=') {
       const evaluated = evaluateExpression(calculatorExpression);
       if (evaluated !== null) calculatorExpression = String(evaluated);
     } else if (['+', '-', '×', '÷'].includes(key)) {
       if (calculatorExpression && !/[+\-×÷]$/.test(calculatorExpression)) calculatorExpression += key;
-    } else if (/^\d{1,2}$/.test(key)) {
-      if (calculatorExpression.length < 18) calculatorExpression += key;
-    }
+    } else if (/^\d{1,2}$/.test(key) && calculatorExpression.length < 18) calculatorExpression += key;
     updateCalculatorDisplay();
   }
 
@@ -693,23 +701,15 @@
   }
 
   function pressEntryCalculatorKey(key) {
-    if (key === 'AC') {
-      entryAmountExpression = '';
-    } else if (key === 'DEL') {
-      entryAmountExpression = entryAmountExpression.slice(0, -1);
-    } else if (key === 'OK' || key === '=') {
+    if (key === 'AC') entryAmountExpression = '';
+    else if (key === 'DEL') entryAmountExpression = entryAmountExpression.slice(0, -1);
+    else if (key === 'OK' || key === '=') {
       const evaluated = evaluateExpression(entryAmountExpression);
       if (evaluated !== null) entryAmountExpression = String(evaluated);
-      if (key === 'OK') {
-        entryCalculatorVisible = false;
-        render();
-        return;
-      }
+      if (key === 'OK') { entryCalculatorVisible = false; render(); return; }
     } else if (['+', '-', '×', '÷'].includes(key)) {
       if (entryAmountExpression && !/[+\-×÷]$/.test(entryAmountExpression)) entryAmountExpression += key;
-    } else if (/^\d{1,2}$/.test(key) && entryAmountExpression.length < 18) {
-      entryAmountExpression += key;
-    }
+    } else if (/^\d{1,2}$/.test(key) && entryAmountExpression.length < 18) entryAmountExpression += key;
     render();
   }
 
@@ -717,14 +717,8 @@
     const evaluated = evaluateExpression(entryAmountExpression);
     const amount = evaluated !== null ? evaluated : Number((entryAmountExpression.match(/\d+$/) || ['0'])[0]);
     const cat = state.categories.find(c => c.id === entryCategoryId && c.type === entryType);
-    if (!amount || !Number.isFinite(amount)) {
-      showToast('Vui lòng nhập số tiền lớn hơn 0.');
-      return;
-    }
-    if (!cat) {
-      showToast('Hãy chọn hoặc tạo danh mục.');
-      return;
-    }
+    if (!amount || !Number.isFinite(amount)) { showToast('Vui lòng nhập số tiền lớn hơn 0.'); return; }
+    if (!cat) { showToast('Hãy chọn hoặc tạo danh mục.'); return; }
     state.transactions.push({
       id: makeId(),
       type: entryType,
@@ -775,33 +769,11 @@
       category ? 'Chỉnh sửa danh mục' : 'Tạo danh mục mới',
       `<form id="categoryForm" data-form="category" class="category-editor">
         <input type="hidden" name="id" value="${escapeAttr(c.id || '')}">
-        <div class="field">
-          <label>LOẠI DANH MỤC</label>
-          <div class="type-switch" style="margin:0">
-            <button type="button" data-action="set-cat-type" data-type="expense" class="${c.type === 'expense' ? 'active' : ''}">Chi tiêu</button>
-            <button type="button" data-action="set-cat-type" data-type="income" class="${c.type === 'income' ? 'active' : ''}">Thu nhập</button>
-          </div>
-          <input type="hidden" name="type" value="${c.type}">
-        </div>
-        <div class="field">
-          <label for="catName">TÊN</label>
-          <input id="catName" name="name" maxlength="28" placeholder="Vui lòng nhập tên danh mục" value="${escapeAttr(c.name)}" required>
-        </div>
-        <div class="field">
-          <label>BIỂU TƯỢNG</label>
-          <input type="hidden" name="icon" value="${escapeAttr(c.icon)}">
-          <div class="category-icon-picker">${icons.map(icon => `<button type="button" data-action="pick-category-icon" data-icon="${icon}" class="${icon === c.icon ? 'selected' : ''}">${icon}</button>`).join('')}</div>
-        </div>
-        <div class="field">
-          <label>MÀU SẮC</label>
-          <input type="hidden" name="color" value="${escapeAttr(c.color)}">
-          <div class="category-color-picker">${colors.map(color => `<button type="button" data-action="pick-category-color" data-color="${color}" style="background:${color}" class="${color.toLowerCase() === c.color.toLowerCase() ? 'selected' : ''}" aria-label="${color}"></button>`).join('')}</div>
-          <div class="custom-color-row"><span>Màu tùy chỉnh</span><input type="color" name="customColor" value="${escapeAttr(c.color)}" aria-label="Chọn màu tùy chỉnh"></div>
-        </div>
-        <div class="category-preview">
-          <span style="color:${escapeAttr(c.color)}" id="categoryPreviewIcon">${escapeHTML(c.icon)}</span>
-          <strong id="categoryPreviewName">${escapeHTML(c.name || 'Tên danh mục')}</strong>
-        </div>
+        <div class="field"><label>LOẠI DANH MỤC</label><div class="type-switch" style="margin:0"><button type="button" data-action="set-cat-type" data-type="expense" class="${c.type === 'expense' ? 'active' : ''}">Chi tiêu</button><button type="button" data-action="set-cat-type" data-type="income" class="${c.type === 'income' ? 'active' : ''}">Thu nhập</button></div><input type="hidden" name="type" value="${c.type}"></div>
+        <div class="field"><label for="catName">TÊN</label><input id="catName" name="name" maxlength="28" placeholder="Vui lòng nhập tên danh mục" value="${escapeAttr(c.name)}" required></div>
+        <div class="field"><label>BIỂU TƯỢNG</label><input type="hidden" name="icon" value="${escapeAttr(c.icon)}"><div class="category-icon-picker">${icons.map(icon => `<button type="button" data-action="pick-category-icon" data-icon="${icon}" class="${icon === c.icon ? 'selected' : ''}">${icon}</button>`).join('')}</div></div>
+        <div class="field"><label>MÀU SẮC</label><input type="hidden" name="color" value="${escapeAttr(c.color)}"><div class="category-color-picker">${colors.map(color => `<button type="button" data-action="pick-category-color" data-color="${color}" style="background:${color}" class="${color.toLowerCase() === c.color.toLowerCase() ? 'selected' : ''}" aria-label="${color}"></button>`).join('')}</div><div class="custom-color-row"><span>Màu tùy chỉnh</span><input type="color" name="customColor" value="${escapeAttr(c.color)}" aria-label="Chọn màu tùy chỉnh"></div></div>
+        <div class="category-preview"><span style="color:${escapeAttr(c.color)}" id="categoryPreviewIcon">${escapeHTML(c.icon)}</span><strong id="categoryPreviewName">${escapeHTML(c.name || 'Tên danh mục')}</strong></div>
         <div class="form-actions"><button class="primary-button full-button" type="submit">Lưu</button></div>
       </form>`
     );
@@ -811,43 +783,28 @@
     const blob = new Blob([content], { type });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-
   function exportJSON() {
     const payload = { app: 'MocChi', version: 1, exportedAt: new Date().toISOString(), categories: state.categories, transactions: state.transactions, settings: state.settings };
     downloadFile(`moc-chi-sao-luu-${dateKey()}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
     showToast('Đã xuất bản sao lưu JSON.');
   }
-
-  function csvCell(value) {
-    return `"${String(value ?? '').replace(/"/g, '""')}"`;
-  }
-
+  function csvCell(value) { return `"${String(value ?? '').replace(/"/g, '""')}"`; }
   function exportCSV() {
     const rows = [['id', 'type', 'amount', 'categoryId', 'categoryName', 'date', 'note'], ...state.transactions.map(tx => [tx.id, tx.type, tx.amount, tx.categoryId, categoryFor(tx).name, tx.date, tx.note || ''])];
     const csv = '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n');
     downloadFile(`moc-chi-giao-dich-${dateKey()}.csv`, csv, 'text/csv;charset=utf-8');
     showToast('Đã xuất danh sách giao dịch CSV.');
   }
-
   function parseCSV(text) {
-    const rows = [];
-    let row = [];
-    let field = '';
-    let quoted = false;
+    const rows = []; let row = [], field = '', quoted = false;
     for (let i = 0; i < text.length; i++) {
       const ch = text[i];
-      if (quoted) {
-        if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
-        else if (ch === '"') quoted = false;
-        else field += ch;
-      } else if (ch === '"') quoted = true;
+      if (quoted) { if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; } else if (ch === '"') quoted = false; else field += ch; }
+      else if (ch === '"') quoted = true;
       else if (ch === ',') { row.push(field); field = ''; }
       else if (ch === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
       else field += ch;
@@ -855,7 +812,6 @@
     if (field.length || row.length) { row.push(field.replace(/\r$/, '')); rows.push(row); }
     return rows;
   }
-
   function importFile(file) {
     const reader = new FileReader();
     reader.onload = () => {
@@ -879,28 +835,18 @@
             imported.push({ id: makeId(), type, amount, categoryId: cat?.id || '', categoryName, date, note: r[idx.note] || '', createdAt: Date.now() });
           });
           if (!imported.length) throw new Error('Không tìm thấy dòng giao dịch hợp lệ.');
-          state.transactions.push(...imported);
-          saveState();
-          render();
+          state.transactions.push(...imported); saveState(); render();
           showToast(`Đã nhập ${imported.length} giao dịch từ CSV.`);
         } else {
           const parsed = JSON.parse(content);
           if (!Array.isArray(parsed.categories) || !Array.isArray(parsed.transactions)) throw new Error('Tệp JSON không đúng định dạng Mộc Chi.');
-          const cats = parsed.categories
-            .filter(c => c && ['income', 'expense'].includes(c.type) && c.name)
-            .map(c => ({ id: String(c.id || makeId()), type: c.type, name: String(c.name).slice(0, 28), icon: String(c.icon || '📦'), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#929A96' }));
-          const txs = parsed.transactions
-            .filter(t => t && ['income', 'expense'].includes(t.type) && Number(t.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date || ''))
-            .map(t => ({ id: String(t.id || makeId()), type: t.type, amount: Number(t.amount), categoryId: String(t.categoryId || ''), categoryName: String(t.categoryName || cats.find(c => c.id === t.categoryId)?.name || 'Khác'), date: t.date, note: String(t.note || ''), createdAt: Number(t.createdAt) || Date.now() }));
+          const cats = parsed.categories.filter(c => c && ['income', 'expense'].includes(c.type) && c.name).map(c => ({ id: String(c.id || makeId()), type: c.type, name: String(c.name).slice(0, 28), icon: String(c.icon || '📦'), color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#929A96' }));
+          const txs = parsed.transactions.filter(t => t && ['income', 'expense'].includes(t.type) && Number(t.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date || '')).map(t => ({ id: String(t.id || makeId()), type: t.type, amount: Number(t.amount), categoryId: String(t.categoryId || ''), categoryName: String(t.categoryName || cats.find(c => c.id === t.categoryId)?.name || 'Khác'), date: t.date, note: String(t.note || ''), createdAt: Number(t.createdAt) || Date.now() }));
           if (!confirm(`Khôi phục bản sao lưu sẽ thay thế dữ liệu hiện tại bằng ${txs.length} giao dịch và ${cats.length} danh mục. Bạn nên xuất bản sao lưu hiện tại trước. Tiếp tục?`)) return;
           state = { version: 1, categories: cats.length ? cats : defaultCategories.map(x => ({ ...x })), transactions: txs, settings: { theme: parsed.settings?.theme === 'dark' ? 'dark' : 'light' } };
-          saveState();
-          render();
-          showToast('Đã khôi phục dữ liệu từ JSON.');
+          saveState(); render(); showToast('Đã khôi phục dữ liệu từ JSON.');
         }
-      } catch (error) {
-        showToast(error.message || 'Không thể đọc tệp này.');
-      }
+      } catch (error) { showToast(error.message || 'Không thể đọc tệp này.'); }
       $('#importFile').value = '';
     };
     reader.onerror = () => showToast('Không đọc được tệp đã chọn.');
@@ -913,7 +859,6 @@
     const top = viewport?.offsetTop || 0;
     document.documentElement.style.setProperty('--vv-height', `${height}px`);
     document.documentElement.style.setProperty('--vv-top', `${top}px`);
-
     const backdrop = $('.modal-backdrop');
     const focused = $('#modalRoot :focus');
     const hasTextFocus = !!focused?.matches('input,textarea');
@@ -921,7 +866,6 @@
     backdrop?.classList.toggle('keyboard-open', keyboardVisible);
     if (keyboardVisible && focused) requestAnimationFrame(() => revealFocusedModalField(focused));
   }
-
   function revealFocusedModalField(target) {
     const modal = $('.modal');
     if (!modal || !target || !target.isConnected) return;
@@ -941,22 +885,15 @@
   document.addEventListener('focusin', event => {
     if (!event.target.matches('#modalRoot input, #modalRoot select, #modalRoot textarea')) return;
     const target = event.target;
-    setTimeout(() => {
-      if (document.activeElement !== target) return;
-      syncVisualViewport();
-      if (!window.visualViewport) revealFocusedModalField(target);
-    }, 260);
+    setTimeout(() => { if (document.activeElement !== target) return; syncVisualViewport(); if (!window.visualViewport) revealFocusedModalField(target); }, 260);
   });
   document.addEventListener('focusout', () => {
-    setTimeout(() => {
-      const focused = $('#modalRoot :focus');
-      if (focused?.matches('input,select,textarea')) return;
-      $('.modal-backdrop')?.classList.remove('keyboard-open');
-      syncVisualViewport();
-    }, 220);
+    setTimeout(() => { const focused = $('#modalRoot :focus'); if (focused?.matches('input,select,textarea')) return; $('.modal-backdrop')?.classList.remove('keyboard-open'); syncVisualViewport(); }, 220);
   });
 
   document.addEventListener('click', event => {
+    const quickAmt = event.target.closest('[data-quick-amount]');
+    if (quickAmt) { entryAmountExpression = quickAmt.dataset.quickAmount; render(); return; }
     const entryKey = event.target.closest('[data-entry-key]');
     if (entryKey) { pressEntryCalculatorKey(entryKey.dataset.entryKey); return; }
     const nav = event.target.closest('[data-nav]');
@@ -965,14 +902,14 @@
     if (!action) return;
     const kind = action.dataset.action;
 
+    if (kind === 'set-quick-date') { entryDate = action.dataset.date; render(); return; }
     if (kind === 'calc-key') { pressCalculatorKey(action.dataset.key); return; }
     if (kind === 'close-modal') { closeModal(); return; }
     if (kind === 'backdrop-close' && event.target === action) { closeModal(); return; }
     if (kind === 'calendar-prev') { changeCalendarMonth(-1); return; }
     if (kind === 'calendar-next') { changeCalendarMonth(1); return; }
     if (kind === 'calendar-day') {
-      const tapped = action.dataset.date;
-      const nowTap = Date.now();
+      const tapped = action.dataset.date, nowTap = Date.now();
       if (lastCalendarTap.date === tapped && nowTap - lastCalendarTap.time < 480) {
         lastCalendarTap = { date: '', time: 0 };
         openDayTransactionsModal(tapped);
@@ -996,15 +933,13 @@
     }
     if (kind === 'save-entry') { saveEntryTransaction(); return; }
     if (kind === 'pick-category-icon') {
-      const form = $('#categoryForm');
-      form.elements.icon.value = action.dataset.icon;
+      const form = $('#categoryForm'); form.elements.icon.value = action.dataset.icon;
       $$('[data-action="pick-category-icon"]', form).forEach(b => b.classList.toggle('selected', b === action));
       $('#categoryPreviewIcon').textContent = action.dataset.icon;
       return;
     }
     if (kind === 'pick-category-color') {
-      const form = $('#categoryForm');
-      form.elements.color.value = action.dataset.color;
+      const form = $('#categoryForm'); form.elements.color.value = action.dataset.color;
       $$('[data-action="pick-category-color"]', form).forEach(b => b.classList.toggle('selected', b === action));
       $('#categoryPreviewIcon').style.color = action.dataset.color;
       return;
@@ -1012,15 +947,11 @@
     if (kind === 'add-category') { openCategoryModal(); return; }
     if (kind === 'edit-category') { const c = state.categories.find(x => x.id === action.dataset.id); if (c) openCategoryModal(c); return; }
     if (kind === 'delete-category') {
-      const c = state.categories.find(x => x.id === action.dataset.id);
-      if (!c) return;
+      const c = state.categories.find(x => x.id === action.dataset.id); if (!c) return;
       if (!confirm(`Xóa danh mục “${c.name}”? Các giao dịch cũ vẫn được giữ lại.`)) return;
       state.categories = state.categories.filter(x => x.id !== c.id);
       if (entryCategoryId === c.id) entryCategoryId = '';
-      saveState();
-      closeModal();
-      render();
-      showToast('Đã xóa danh mục.');
+      saveState(); closeModal(); render(); showToast('Đã xóa danh mục.');
       return;
     }
     if (kind === 'category-filter') { categoryFilter = action.dataset.type; render(); return; }
@@ -1029,10 +960,7 @@
       const id = action.dataset.id;
       if (confirm('Bạn có chắc muốn xóa giao dịch này?')) {
         state.transactions = state.transactions.filter(x => x.id !== id);
-        saveState();
-        closeModal();
-        render();
-        showToast('Đã xóa giao dịch.');
+        saveState(); closeModal(); render(); showToast('Đã xóa giao dịch.');
       }
       return;
     }
@@ -1058,127 +986,56 @@
     const form = event.target;
     if (!form.matches('[data-form]')) return;
     event.preventDefault();
-    if (form.dataset.form === 'entry-date') {
-      const fd = new FormData(form);
-      entryDate = String(fd.get('date') || dateKey());
-      closeModal();
-      render();
-      return;
-    }
+    if (form.dataset.form === 'entry-date') { const fd = new FormData(form); entryDate = String(fd.get('date') || dateKey()); closeModal(); render(); return; }
     if (form.dataset.form === 'transaction') {
-      const fd = new FormData(form);
-      const type = String(fd.get('type'));
-      const categoryId = String(fd.get('categoryId') || '');
-      const cat = state.categories.find(c => c.id === categoryId);
+      const fd = new FormData(form), type = String(fd.get('type')), categoryId = String(fd.get('categoryId') || ''), cat = state.categories.find(c => c.id === categoryId);
       const evaluated = evaluateExpression(calculatorExpression);
       const amount = evaluated !== null ? evaluated : Number(String(fd.get('amount') || '').replace(/[^\d]/g, ''));
       const date = String(fd.get('date') || '');
       if (!Number.isFinite(amount) || amount <= 0) { showToast('Vui lòng nhập số tiền lớn hơn 0.'); return; }
       if (!cat) { showToast('Hãy chọn hoặc tạo một danh mục phù hợp.'); return; }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast('Vui lòng chọn ngày hợp lệ.'); return; }
-      const id = String(fd.get('id') || '');
-      const existing = state.transactions.find(t => t.id === id);
+      const id = String(fd.get('id') || ''), existing = state.transactions.find(t => t.id === id);
       const tx = { id: id || makeId(), type, amount, categoryId, categoryName: cat.name, date, note: String(fd.get('note') || '').trim(), createdAt: existing?.createdAt || Date.now() };
-      if (existing) state.transactions = state.transactions.map(t => (t.id === id ? tx : t));
-      else state.transactions.push(tx);
-      saveState();
-      closeModal();
-      render();
-      showToast(existing ? 'Đã cập nhật giao dịch.' : 'Đã thêm giao dịch mới.');
+      if (existing) state.transactions = state.transactions.map(t => (t.id === id ? tx : t)); else state.transactions.push(tx);
+      saveState(); closeModal(); render(); showToast(existing ? 'Đã cập nhật giao dịch.' : 'Đã thêm giao dịch mới.');
     }
     if (form.dataset.form === 'category') {
-      const fd = new FormData(form);
-      const id = String(fd.get('id') || '');
-      const name = String(fd.get('name') || '').trim();
-      const type = String(fd.get('type'));
-      const color = String(fd.get('color') || '#8D9B83');
-      const icon = String(fd.get('icon') || '📦').trim() || '📦';
+      const fd = new FormData(form), id = String(fd.get('id') || ''), name = String(fd.get('name') || '').trim(), type = String(fd.get('type'));
+      const color = String(fd.get('color') || '#8D9B83'), icon = String(fd.get('icon') || '📦').trim() || '📦';
       if (!name) { showToast('Hãy nhập tên danh mục.'); return; }
-      if (state.categories.some(c => c.type === type && c.name.toLocaleLowerCase('vi') === name.toLocaleLowerCase('vi') && c.id !== id)) {
-        showToast('Danh mục này đã tồn tại.');
-        return;
-      }
+      if (state.categories.some(c => c.type === type && c.name.toLocaleLowerCase('vi') === name.toLocaleLowerCase('vi') && c.id !== id)) { showToast('Danh mục này đã tồn tại.'); return; }
       if (id) {
         const old = state.categories.find(c => c.id === id);
         state.categories = state.categories.map(c => (c.id === id ? { ...c, name, type, icon, color } : c));
-        if (old && old.type !== type) {
-          state.transactions.filter(t => t.categoryId === id).forEach(t => {
-            t.categoryId = state.categories.find(x => x.type === t.type && x.name === 'Khác')?.id || '';
-            t.categoryName = old.name;
-          });
-        }
-      } else {
-        state.categories.push({ id: makeId(), type, name, icon, color });
-      }
-      categoryFilter = type;
-      entryType = type;
-      entryCategoryId = id || state.categories.find(x => x.type === type && x.name === name)?.id || entryCategoryId;
-      saveState();
-      closeModal();
-      render();
-      showToast(id ? 'Đã cập nhật danh mục.' : 'Đã tạo danh mục mới.');
+        if (old && old.type !== type) state.transactions.filter(t => t.categoryId === id).forEach(t => { t.categoryId = state.categories.find(x => x.type === t.type && x.name === 'Khác')?.id || ''; t.categoryName = old.name; });
+      } else state.categories.push({ id: makeId(), type, name, icon, color });
+      categoryFilter = type; entryType = type; entryCategoryId = id || state.categories.find(x => x.type === type && x.name === name)?.id || entryCategoryId;
+      saveState(); closeModal(); render(); showToast(id ? 'Đã cập nhật danh mục.' : 'Đã tạo danh mục mới.');
     }
   });
 
   document.addEventListener('change', event => {
-    if (event.target.id === 'overviewMonth' || event.target.id === 'statsMonth') {
-      selectedMonth = event.target.value || monthKey();
-      render();
-    }
-    if (event.target.id === 'importFile' && event.target.files?.[0]) {
-      importFile(event.target.files[0]);
-    }
+    if (event.target.id === 'overviewMonth' || event.target.id === 'statsMonth') { selectedMonth = event.target.value || monthKey(); render(); }
+    if (event.target.id === 'importFile' && event.target.files?.[0]) importFile(event.target.files[0]);
   });
-
   document.addEventListener('input', event => {
     if (event.target.id === 'entryNote') entryNote = event.target.value;
-    if (event.target.name === 'customColor' && $('#categoryForm')) {
-      $('#categoryForm [name="color"]').value = event.target.value;
-      $('#categoryPreviewIcon').style.color = event.target.value;
-    }
-    if (event.target.name === 'name' && $('#categoryPreviewName')) {
-      $('#categoryPreviewName').textContent = event.target.value || 'Tên danh mục';
-    }
+    if (event.target.name === 'customColor' && $('#categoryForm')) { $('#categoryForm [name="color"]').value = event.target.value; $('#categoryPreviewIcon').style.color = event.target.value; }
+    if (event.target.name === 'name' && $('#categoryPreviewName')) $('#categoryPreviewName').textContent = event.target.value || 'Tên danh mục';
   });
 
-  $('#themeBtn').addEventListener('click', () => {
-    state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
-    saveState();
-    render();
-  });
-
-  document.addEventListener('click', event => {
-    if (event.target.closest('#privacyBtn')) {
-      hideBalance = !hideBalance;
-      render();
-    }
-  });
-
+  $('#themeBtn').addEventListener('click', () => { state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark'; saveState(); render(); });
+  document.addEventListener('click', event => { if (event.target.closest('#privacyBtn')) { hideBalance = !hideBalance; render(); } });
   $('#installBtn').addEventListener('click', async () => {
-    if (!deferredInstallPrompt) {
-      showToast('Trên iPhone: mở Chia sẻ → Thêm vào MH chính.');
-      return;
-    }
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
-    deferredInstallPrompt = null;
-    $('#installBtn').hidden = true;
+    if (!deferredInstallPrompt) { showToast('Trên iPhone: mở Chia sẻ → Thêm vào MH chính.'); return; }
+    deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; $('#installBtn').hidden = true;
   });
-
-  window.addEventListener('beforeinstallprompt', event => {
-    event.preventDefault();
-    deferredInstallPrompt = event;
-    $('#installBtn').hidden = false;
-  });
-
-  window.addEventListener('appinstalled', () => {
-    $('#installBtn').hidden = true;
-    showToast('Đã cài đặt Mộc Chi.');
-  });
+  window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); deferredInstallPrompt = event; $('#installBtn').hidden = false; });
+  window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; showToast('Đã cài đặt Mộc Chi.'); });
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
   }
-
   render();
 })();
