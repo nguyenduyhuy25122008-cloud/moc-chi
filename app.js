@@ -70,12 +70,8 @@
       if (!raw) return seed();
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.transactions)) return seed();
-      const categories = [...parsed.categories];
-      defaultCategories.forEach(base => {
-        if (!categories.some(c => c.type === base.type && c.name.toLocaleLowerCase('vi') === base.name.toLocaleLowerCase('vi'))) {
-          categories.push({ ...base });
-        }
-      });
+      // Respect user-edited/deleted categories instead of resurrecting defaults on reload
+      const categories = parsed.categories.length ? [...parsed.categories] : defaultCategories.map(x => ({ ...x }));
       return {
         version: 1,
         categories,
