@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#1D352B">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,7 +11,6 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="shortcut icon" type="image/png" href="./icons/icon-192.png">
-  <!-- iOS Home Screen: root-level, versioned icon avoids stale/missing nested icon paths. -->
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-2026-12.png">
   <link rel="stylesheet" href="styles.css">
   <title>Mộc Chi — Quản lý chi tiêu</title>
@@ -73,6 +72,8 @@
     </div>
   </nav>
 
+  <!-- Mounted outside .app-shell so the calculator always sits above bottom-nav -->
+  <div id="calcRoot"></div>
   <div id="modalRoot"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js" defer></script>

@@ -62,6 +62,7 @@
   let hideBalance = false;
   let deferredInstallPrompt = null;
   let toastTimer;
+  let calendarSlideDir = '';
 
   function loadState() {
     try {
@@ -222,44 +223,7 @@
         <button type="button" class="entry-submit ${entryType}" data-action="save-entry">${entryType === 'expense' ? 'Lưu khoản chi' : 'Lưu khoản thu'}</button>
       </div>
 
-      ${entryCalculatorVisible ? `
-        <div class="entry-calculator-backdrop" data-action="hide-entry-calculator"></div>
-        <section class="entry-calculator" aria-label="Bàn phím nhập tiền">
-          <div class="entry-calculator-toolbar">
-            <div class="calc-preview-bar">
-              <small>${escapeHTML(exprPreview || 'Máy tính bỏ túi')}</small>
-              <strong>${amountDisplay || '0'} đ</strong>
-            </div>
-            <button type="button" data-action="hide-entry-calculator">Xong</button>
-          </div>
-          <div class="quick-amount-strip" aria-label="Chọn nhanh số tiền">
-            <button type="button" data-quick-amount="20000">20k</button>
-            <button type="button" data-quick-amount="50000">50k</button>
-            <button type="button" data-quick-amount="100000">100k</button>
-            <button type="button" data-quick-amount="200000">200k</button>
-            <button type="button" data-quick-amount="500000">500k</button>
-          </div>
-          <div class="entry-calculator-grid">
-            <button data-entry-key="7">7</button>
-            <button data-entry-key="8">8</button>
-            <button data-entry-key="9">9</button>
-            <button class="calc-op" data-entry-key="÷">÷</button>
-            <button class="calc-clear" data-entry-key="AC">AC</button>
-            <button data-entry-key="4">4</button>
-            <button data-entry-key="5">5</button>
-            <button data-entry-key="6">6</button>
-            <button class="calc-op" data-entry-key="×">×</button>
-            <button class="calc-delete" data-entry-key="DEL">Del</button>
-            <button data-entry-key="1">1</button>
-            <button data-entry-key="2">2</button>
-            <button data-entry-key="3">3</button>
-            <button class="calc-op" data-entry-key="-">−</button>
-            <button class="calc-equal" data-entry-key="${bottomCalcKey}">${bottomCalcKey}</button>
-            <button data-entry-key="0">0</button>
-            <button class="wide" data-entry-key="00">00</button>
-            <button class="calc-op" data-entry-key="+">+</button>
-          </div>
-        </section>` : ''}
+
     </section>`;
   }
 
@@ -452,6 +416,7 @@
   }
 
   function changeCalendarMonth(delta) {
+    calendarSlideDir = delta > 0 ? 'slide-next' : 'slide-prev';
     const [year, month] = calendarMonth.split('-').map(Number);
     const next = new Date(year, month - 1 + delta, 1);
     calendarMonth = monthKey(next);
@@ -577,18 +542,131 @@
       </div>`;
   }
 
+  function getEntryAmountParts() {
+    const hasOp = /[+\-×÷]/.test(entryAmountExpression);
+    const amountTail = entryAmountExpression.split(/[+\-×÷]/).pop() || '';
+    const amountDisplay = amountTail ? Number(amountTail).toLocaleString('vi-VN') : '';
+    const exprPreview = hasOp ? formatExpressionPreview(entryAmountExpression) : '';
+    const bottomCalcKey = hasOp ? '=' : 'OK';
+    return { hasOp, amountDisplay, exprPreview, bottomCalcKey };
+  }
+
+  function renderEntryCalculator() {
+    const root = $('#calcRoot');
+    if (!root) return;
+    if (!entryCalculatorVisible || activeView !== 'entry') {
+      root.innerHTML = '';
+      document.body.classList.remove('calc-open');
+      return;
+    }
+    document.body.classList.add('calc-open');
+    const { amountDisplay, exprPreview, bottomCalcKey } = getEntryAmountParts();
+    // If already open, update only the numbers in-place so the sheet never flickers or replays slide-up
+    const existing = root.querySelector('.entry-calculator');
+    if (existing && !existing.classList.contains('closing')) {
+      const smallEl = existing.querySelector('.calc-preview-bar small');
+      const strongEl = existing.querySelector('.calc-preview-bar strong');
+      const eqBtn = existing.querySelector('.calc-equal');
+      if (smallEl) smallEl.textContent = exprPreview || 'Máy tính bỏ túi';
+      if (strongEl) strongEl.textContent = `${amountDisplay || '0'} đ`;
+      if (eqBtn) {
+        eqBtn.textContent = bottomCalcKey;
+        eqBtn.dataset.entryKey = bottomCalcKey;
+      }
+      return;
+    }
+    root.innerHTML = `<div class="entry-calculator-backdrop" data-action="hide-entry-calculator"></div>
+      <section class="entry-calculator" aria-label="Bàn phím nhập tiền">
+        <div class="entry-calculator-toolbar">
+          <div class="calc-preview-bar">
+            <small>${escapeHTML(exprPreview || 'Máy tính bỏ túi')}</small>
+            <strong>${amountDisplay || '0'} đ</strong>
+          </div>
+          <button type="button" data-action="hide-entry-calculator">Xong</button>
+        </div>
+        <div class="quick-amount-strip" aria-label="Chọn nhanh số tiền">
+          <button type="button" data-quick-amount="20000">20k</button>
+          <button type="button" data-quick-amount="50000">50k</button>
+          <button type="button" data-quick-amount="100000">100k</button>
+          <button type="button" data-quick-amount="200000">200k</button>
+          <button type="button" data-quick-amount="500000">500k</button>
+        </div>
+        <div class="entry-calculator-grid">
+          <button type="button" data-entry-key="7">7</button>
+          <button type="button" data-entry-key="8">8</button>
+          <button type="button" data-entry-key="9">9</button>
+          <button type="button" class="calc-op" data-entry-key="÷">÷</button>
+          <button type="button" class="calc-clear" data-entry-key="AC">AC</button>
+          <button type="button" data-entry-key="4">4</button>
+          <button type="button" data-entry-key="5">5</button>
+          <button type="button" data-entry-key="6">6</button>
+          <button type="button" class="calc-op" data-entry-key="×">×</button>
+          <button type="button" class="calc-delete" data-entry-key="DEL">Del</button>
+          <button type="button" data-entry-key="1">1</button>
+          <button type="button" data-entry-key="2">2</button>
+          <button type="button" data-entry-key="3">3</button>
+          <button type="button" class="calc-op" data-entry-key="-">−</button>
+          <button type="button" class="calc-equal" data-entry-key="${bottomCalcKey}">${bottomCalcKey}</button>
+          <button type="button" data-entry-key="0">0</button>
+          <button type="button" class="wide" data-entry-key="00">00</button>
+          <button type="button" class="calc-op" data-entry-key="+">+</button>
+        </div>
+      </section>`;
+  }
+
+  function updateEntryAmountCardInPlace() {
+    const { amountDisplay, exprPreview } = getEntryAmountParts();
+    const card = $('.entry-amount-card');
+    if (card) {
+      const label = card.querySelector('.amount-label');
+      const strong = card.querySelector('.amount-display strong');
+      if (label) label.textContent = exprPreview || 'Số tiền';
+      if (strong) strong.textContent = amountDisplay || '0';
+    }
+    renderEntryCalculator();
+  }
+
+  function closeEntryCalculator() {
+    if (!entryCalculatorVisible) return;
+    entryCalculatorVisible = false;
+    document.body.classList.remove('calc-open');
+    $('.entry-amount-card')?.classList.remove('active');
+    const root = $('#calcRoot');
+    const sheet = root?.querySelector('.entry-calculator');
+    const backdrop = root?.querySelector('.entry-calculator-backdrop');
+    if (!sheet) { if (root) root.innerHTML = ''; return; }
+    sheet.classList.add('closing');
+    backdrop?.classList.add('closing');
+    setTimeout(() => {
+      if (!entryCalculatorVisible && root) root.innerHTML = '';
+    }, 185);
+  }
+
   function render() {
     setTheme();
     const views = { entry: renderEntry, overview: renderOverview, calendar: renderCalendar, statistics: renderStatistics, data: renderData };
     $('#mainContent').innerHTML = (views[activeView] || renderEntry)();
     $$('.nav-item').forEach(btn => btn.classList.toggle('active', btn.dataset.nav === activeView));
+    if (calendarSlideDir) {
+      $('.calendar-panel')?.classList.add(calendarSlideDir);
+      calendarSlideDir = '';
+    }
+    renderEntryCalculator();
   }
 
   function navigate(view) {
+    const changed = activeView !== view;
     activeView = view;
     entryCalculatorVisible = false;
+    document.body.classList.remove('calc-open');
+    const main = $('#mainContent');
+    if (changed && main) {
+      main.classList.remove('view-enter');
+      void main.offsetWidth; // restart lightweight GPU animation
+      main.classList.add('view-enter');
+    }
     render();
-    $('#mainContent').focus({ preventScroll: true });
+    main?.focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -605,7 +683,16 @@
     document.body.classList.add('modal-open');
     syncVisualViewport();
   }
-  function closeModal() { $('#modalRoot').innerHTML = ''; document.body.classList.remove('modal-open'); }
+  function closeModal() {
+    document.body.classList.remove('modal-open');
+    const root = $('#modalRoot');
+    const backdrop = root?.querySelector('.modal-backdrop');
+    if (!backdrop) { if (root) root.innerHTML = ''; return; }
+    backdrop.classList.add('closing');
+    setTimeout(() => {
+      if (root && backdrop.parentNode === root) root.innerHTML = '';
+    }, 155);
+  }
 
   let calculatorExpression = '';
   function formatInputMoney(value) { const digits = String(value || '').replace(/\D/g, ''); return digits ? Number(digits).toLocaleString('vi-VN') : ''; }
@@ -706,11 +793,11 @@
     else if (key === 'OK' || key === '=') {
       const evaluated = evaluateExpression(entryAmountExpression);
       if (evaluated !== null) entryAmountExpression = String(evaluated);
-      if (key === 'OK') { entryCalculatorVisible = false; render(); return; }
+      if (key === 'OK') { updateEntryAmountCardInPlace(); closeEntryCalculator(); return; }
     } else if (['+', '-', '×', '÷'].includes(key)) {
       if (entryAmountExpression && !/[+\-×÷]$/.test(entryAmountExpression)) entryAmountExpression += key;
     } else if (/^\d{1,2}$/.test(key) && entryAmountExpression.length < 18) entryAmountExpression += key;
-    render();
+    updateEntryAmountCardInPlace();
   }
 
   function saveEntryTransaction() {
@@ -893,7 +980,7 @@
 
   document.addEventListener('click', event => {
     const quickAmt = event.target.closest('[data-quick-amount]');
-    if (quickAmt) { entryAmountExpression = quickAmt.dataset.quickAmount; render(); return; }
+    if (quickAmt) { entryAmountExpression = quickAmt.dataset.quickAmount; updateEntryAmountCardInPlace(); return; }
     const entryKey = event.target.closest('[data-entry-key]');
     if (entryKey) { pressEntryCalculatorKey(entryKey.dataset.entryKey); return; }
     const nav = event.target.closest('[data-nav]');
@@ -925,8 +1012,8 @@
     if (kind === 'entry-category') { entryCategoryId = action.dataset.id; render(); return; }
     if (kind === 'manage-categories') { openCategoryManager(); return; }
     if (kind === 'manager-type') { entryType = action.dataset.type; openCategoryManager(); return; }
-    if (kind === 'show-entry-calculator') { entryCalculatorVisible = true; render(); return; }
-    if (kind === 'hide-entry-calculator') { entryCalculatorVisible = false; render(); return; }
+    if (kind === 'show-entry-calculator') { entryCalculatorVisible = true; $('.entry-amount-card')?.classList.add('active'); renderEntryCalculator(); return; }
+    if (kind === 'hide-entry-calculator') { closeEntryCalculator(); return; }
     if (kind === 'entry-date') {
       openModal('Chọn ngày', `<form data-form="entry-date"><div class="field"><label for="entryDatePicker">NGÀY GIAO DỊCH</label><input id="entryDatePicker" type="date" name="date" value="${escapeAttr(entryDate)}" required></div><div class="form-actions"><button class="primary-button full-button" type="submit">Xác nhận</button></div></form>`);
       return;
@@ -1037,5 +1124,29 @@
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
   }
+
+  // Disable pinch-to-zoom and double-tap zoom on iOS Safari / WebKit
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => {
+    document.addEventListener(evt, e => e.preventDefault(), { passive: false });
+  });
+  document.addEventListener('touchmove', e => {
+    if (e.touches && e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now();
+    if (now - lastTouchEnd <= 320) {
+      e.preventDefault();
+      // Preserve our custom double-tap-to-edit on calendar day cells
+      const calBtn = e.target.closest?.('.calendar-day');
+      if (calBtn && calBtn.dataset.date) {
+        openDayTransactionsModal(calBtn.dataset.date);
+      } else {
+        e.target.closest?.('button, [role="button"]')?.click?.();
+      }
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+
   render();
 })();
